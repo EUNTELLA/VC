@@ -13,15 +13,11 @@ inside the specific subfolder you're working in — it documents that
 sub-project's purpose, stack, and run commands more specifically than
 this top-level file.
 
-Current contents:
-- `week03/desktop_version/` — Tkinter GUI where the user draws a digit
-  and a trained scikit-learn model predicts it. Fully implemented.
-- `week03/web_version/` — Flask + HTML5 canvas equivalent of the desktop
-  version (same model, browser-based drawing UI). Fully implemented.
-- `week04/` — Personal to-do list app, a single self-contained
-  `index.html` (no server, no other files), with `localStorage`
-  persistence. Fully implemented per `week04/PRD.md`; see
-  `week04/claude.md`.
+Current contents (see each path's own `claude.md` for details):
+- `week03/desktop_version/`
+- `week04/` (see `week04/PRD.md` too)
+- `week06/web_version/` — desktop-layout variant of the `week04` to-do
+  app, moved here from `week04/web_version/`
 
 ## Commands
 
@@ -32,16 +28,10 @@ before running any command below:
 $env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User')
 ```
 
-Each sub-project is self-contained. From inside a sub-project folder:
-```
-pip install -r requirements.txt
-python train_model.py              # trains the model, saves to model/digit_model.joblib
-python digit_recognizer_gui.py     # desktop_version: launches the Tkinter drawing GUI
-python app.py                      # web_version: starts the Flask server (http://127.0.0.1:5000)
-```
-Each sub-project also has a `Run_*.bat` file (e.g.
-`desktop_version/Run_Digit_Recognizer.bat`,
-`web_version/Run_Web_App.bat`) that can be double-clicked from Windows
+Each sub-project is self-contained; see its own `claude.md` for exact run commands.
+
+Each sub-project also has a `Run_*.bat`/`Open_*.bat` file (e.g.
+`week03/desktop_version/Run_Digit_Recognizer.bat`) that can be double-clicked from Windows
 Explorer instead: it trains the model on first run if missing, then
 launches the app. These scripts call `python.exe` by absolute path
 rather than relying on PATH, since Explorer may not see a PATH update
@@ -62,9 +52,10 @@ install on Windows.
 - All code and comments in this repository are written in English, even
   when instructions/discussion happen in another language. User-facing
   UI text (button labels, category names, etc.) may be Korean when the
-  app targets a Korean-speaking user — see `week04/app.js`
-  (`CATEGORY_LABELS`) for the pattern: English identifiers internally,
-  Korean strings only at the point they're shown to the user.
+  app targets a Korean-speaking user — see `week04/index.html`'s inline
+  `<script>` (`CATEGORY_LABELS`) for the pattern: English identifiers
+  internally, Korean strings only at the point they're shown to the
+  user.
 - Every new file must start with a comment stating its creation date and
   time (local time, `YYYY-MM-DD HH:MM:SS` format), e.g.:
   ```python

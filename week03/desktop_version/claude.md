@@ -5,15 +5,6 @@ A native desktop application (Tkinter GUI) where the user draws a digit
 with the mouse and a trained machine learning model predicts which digit
 (0-9) it is.
 
-## Tech stack
-- Python 3.12
-- Tkinter (built-in GUI toolkit, canvas for drawing)
-- scikit-learn (`MLPClassifier` trained on the MNIST dataset via
-  `fetch_openml`)
-- Pillow (mirrors canvas strokes into an in-memory image, crops/centers
-  it for prediction)
-- joblib (saves/loads the trained model)
-
 ## Files
 - `train_model.py` — downloads MNIST (first run only, needs internet;
   cached by scikit-learn after that), trains an MLP classifier, and
