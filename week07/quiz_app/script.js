@@ -191,10 +191,10 @@ const QUESTIONS = [
   {
     id: "geography-2",
     category: "geography",
-    question: "세계에서 가장 긴 강으로 흔히 꼽히는 강은?",
-    choices: ["나일강", "아마존강", "양쯔강", "미시시피강"],
+    question: "세계에서 영토 면적이 가장 작은 나라는?",
+    choices: ["바티칸 시국", "모나코", "나우루", "산마리노"],
     answerIndex: 0,
-    explanation: "나일강은 전통적으로 세계에서 가장 긴 강으로 꼽히며(측정 방식에 따라 아마존강과 비교되기도 한다), 일반 상식 수준에서는 나일강이 정답으로 통용된다.",
+    explanation: "바티칸 시국은 면적 약 0.44㎢로 세계에서 영토 면적이 가장 작은 주권국가다.",
   },
   {
     id: "geography-3",
