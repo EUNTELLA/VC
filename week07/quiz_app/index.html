@@ -10,10 +10,21 @@
   <div class="app">
     <section id="start-screen" class="screen">
       <h1>상식 퀴즈</h1>
-      <p class="subtitle">카테고리를 선택하고 시작하세요 (카테고리당 10문제, 전체 40문제)</p>
+      <p class="subtitle">게임 모드를 선택하고 시작하세요 (카테고리당 10문제, 전체 40문제)</p>
 
-      <div class="category-grid" id="category-grid">
-        <button class="category-card" data-category="all">전체 (40문제)</button>
+      <div class="mode-grid" id="mode-grid">
+        <button class="mode-card" data-mode="full">
+          전체 도전<span class="mode-desc">40문제 전체 · 제한시간 없음</span>
+        </button>
+        <button class="mode-card" data-mode="category">
+          카테고리별<span class="mode-desc">카테고리 1개 · 10문제</span>
+        </button>
+        <button class="mode-card" data-mode="speed">
+          스피드 퀴즈<span class="mode-desc">40문제 · 문제당 10초 제한</span>
+        </button>
+      </div>
+
+      <div class="category-grid hidden" id="category-grid">
         <button class="category-card" data-category="history">한국사</button>
         <button class="category-card" data-category="science">과학</button>
         <button class="category-card" data-category="geography">지리</button>
@@ -24,15 +35,24 @@
     </section>
 
     <section id="quiz-screen" class="screen hidden">
-      <p class="quiz-progress" id="quiz-progress"></p>
+      <div class="quiz-header">
+        <p class="quiz-progress" id="quiz-progress"></p>
+        <p class="quiz-live-score" id="quiz-live-score"></p>
+      </div>
+      <p class="quiz-timer hidden" id="quiz-timer"></p>
+      <span class="difficulty-badge" id="difficulty-badge"></span>
       <p class="quiz-question" id="quiz-question"></p>
       <div class="choices" id="choices"></div>
+      <button id="hint-btn" class="hint-btn" type="button">힌트 보기</button>
+      <p class="hint-text hidden" id="hint-text"></p>
       <p class="feedback" id="feedback"></p>
       <button id="next-btn" class="next-btn" disabled>다음 문제</button>
     </section>
 
     <section id="result-screen" class="screen hidden">
       <h2>결과</h2>
+      <p class="result-mode" id="result-mode"></p>
+      <p class="result-points" id="result-points"></p>
       <p class="result-score" id="result-score"></p>
       <p class="result-time" id="result-time"></p>
       <p class="result-grade" id="result-grade"></p>
@@ -50,7 +70,18 @@
 
       <div id="leaderboard-section" class="hidden">
         <h3>순위표</h3>
-        <ol class="leaderboard" id="leaderboard"></ol>
+        <div class="leaderboard-group">
+          <h4>전체 도전</h4>
+          <ol class="leaderboard" id="leaderboard-full"></ol>
+        </div>
+        <div class="leaderboard-group">
+          <h4>카테고리별</h4>
+          <ol class="leaderboard" id="leaderboard-category"></ol>
+        </div>
+        <div class="leaderboard-group">
+          <h4>스피드 퀴즈</h4>
+          <ol class="leaderboard" id="leaderboard-speed"></ol>
+        </div>
         <button id="replay-btn" class="replay-btn">다시 플레이</button>
       </div>
     </section>
