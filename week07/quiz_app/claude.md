@@ -4,8 +4,10 @@
 ## Purpose
 4지선다 상식 퀴즈 게임. `../PRD.md`의 요구사항을 `../prompts.md`의
 3단계 프롬프트로 나누어 구현. **PRD 3단계(전체) + 결과 화면 확장 +
-게임 확장(4-1~4-4단계: 난이도/힌트, ScoreManager 점수 시스템, 3가지
-게임모드, 모드별 결과·순위표) 구현 완료**.
+게임 확장(4-1~4-6단계: 난이도/힌트, ScoreManager 점수 시스템, 3가지
+게임모드, 모드별 결과·순위표, Step 4 프롬프트 세부 규칙 보정,
+data-manager.js 분리 + 자동 저장 + 통계 대시보드/프로필 편집) 구현
+완료**.
 
 ## Progress (../prompts.md 기준)
 - [x] 1단계 — 문제 데이터(카테고리당 10개, 총 40개) + 시작 화면
@@ -19,10 +21,10 @@
       높은 순 순위표 표시, "다시 플레이"로 시작 화면 복귀.
 - [x] 결과 화면 확장(PRD/prompts.md 범위 밖, 추가 요청으로 구현) —
       소요시간(`N분 M초`, 첫 문제 출제 시각부터 "결과 보기" 클릭
-      시각까지), 점수 구간별 등급 문구(90%+ 상식박사 🏆 / 70~89%
-      상식인 👍 / 50~69% 노력이 필요해요 📚 / 0~49% 다시
-      도전해보세요 💪), 오답노트(틀린 문제마다 문제/내 답(✗)/정답/
-      해설 표시).
+      시각까지), 점수 구간별 등급 문구(초기 버전: 90%+ 상식박사 🏆 /
+      70~89% 상식인 👍 / 50~69% 노력이 필요해요 📚 / 0~49% 다시
+      도전해보세요 💪 — 4-5단계에서 Step 4 프롬프트 지정 문구로 교체됨,
+      아래 참고), 오답노트(틀린 문제마다 문제/내 답(✗)/정답/해설 표시).
 - [x] 4-1단계 — 게임 확장(점수 시스템 + 5가지 게임 모드)의 사전
       작업으로 `QUESTIONS` 40문제 각각에 `difficulty`
       (`easy`/`medium`/`hard`, 카테고리당 4/4/2 비율)와 `hint`(정답을
@@ -66,15 +68,43 @@
       - **전체 도전**: 40문제 전체, 제한시간 없음.
       - **카테고리별**: 카테고리 1개(10문제), 제한시간 없음(기존
         동작과 동일).
-      - **스피드 퀴즈**: 40문제 전체, 문항마다 10초
-        (`SPEED_MODE_SECONDS` = `SCORE_RULES.TIME_BONUS_WINDOW_SECONDS`
-        재사용 — 즉 시간 보너스 기준과 같은 10초가 곧 제한시간) 안에
-        답해야 하며, 시간이 다 되면 `handleTimeout()`이 자동으로 오답
+      - **스피드 퀴즈**(최초 구현, 4-5단계에서 문항 수/제한시간
+        보정됨 — 아래 4-5단계 참고): 문항마다 제한시간 안에 답해야
+        하며, 시간이 다 되면 `handleTimeout()`이 자동으로 오답
         처리(점수 0, 연속 기록 초기화)하고 정답을 보여준 뒤 다음
         문제로 넘어갈 수 있게 한다. 오답노트에는 "시간 초과(미응답)"로
         표시.
       - 남은 시간은 `#quiz-timer`에 매초 갱신 표시(스피드 모드가
         아닐 때는 숨김).
+- [x] 4-5단계 — `../prompts.md`의 "Step 4" 프롬프트(점수 시스템
+      고도화 + 게임 모드 3종 확장판)를 보고 4-3/4-4단계에서 어긋나던
+      세부 규칙을 보정.
+      - **전체 도전**과 **스피드 퀴즈**는 매판 `shuffledCopy()`
+        (Fisher–Yates)로 `QUESTIONS`를 섞어 무작위 순서로 출제한다
+        (기존에는 고정 순서인 `QUESTIONS` 배열을 그대로 썼음).
+      - 스피드 퀴즈는 전체 40문제가 아니라 무작위 20문제만
+        (`SPEED_MODE_QUESTION_COUNT`), 문제당 제한시간은 10초가 아니라
+        15초(`SPEED_MODE_SECONDS`)로 분리했다. 기존에는
+        `SPEED_MODE_SECONDS`가 `SCORE_RULES.TIME_BONUS_WINDOW_SECONDS`
+        (10초, "빨리 답하면 +3점" 기준)를 그대로 재사용해 두 의미가
+        합쳐져 있었다 — 이제 둘은 독립적인 상수다.
+      - 스피드 퀴즈 카운트다운이 5초 이하로 내려가면 `#quiz-timer`에
+        `.warning` 클래스를 붙여 빨간색으로 강조한다.
+      - 연속 정답이 3회 이상이면 상단에 `🔥 N연속` 콤보 표시
+        (`#combo-indicator`)를 띄운다. 점수/연속 표시 갱신은
+        `updateScoreHeader()` 한 곳으로 모았다.
+      - 스피드 퀴즈 시간 초과 시 피드백에 정답뿐 아니라 해설(`
+        q.explanation`)도 함께 보여준다.
+      - 결과 화면에 요약 줄(`#result-summary`)을 추가:
+        최고 콤보(`maxStreakThisGame`), 시간 보너스 합계
+        (정답 기록의 `timeBonus` 합), 힌트 사용 횟수.
+      - 등급 문구를 정답률 기준 그대로 유지하되 Step 4 프롬프트가
+        지정한 문구로 교체: 90%+ "상식왕", 70%+ "우수", 50%+ "보통",
+        미만 "분발"(이모지는 유지).
+      - 모드 선택 카드 3개를 세로 목록이 아니라 가로 한 줄
+        (`.mode-grid { flex-direction: row; flex-wrap: wrap }`)로
+        배치. 모바일 375px 폭에서도 카드 3개가 한 줄에 들어가도록
+        카드 폭/글자 크기를 줄였다(설명 문구는 필요시 줄바꿈).
 - [x] 4-4단계 — 결과 화면과 순위 기록에 게임모드 반영.
       - 결과 화면에 `모드: 전체 도전` / `모드: 카테고리별 (한국사)` /
         `모드: 스피드 퀴즈`(`#result-mode`) 표시.
@@ -90,31 +120,78 @@
         `inferMode()`로 추정(`total === 40`이면 전체 도전, 아니면
         카테고리별로 간주 — 스피드 퀴즈는 그 이전에 존재하지 않았으므로
         안전한 추정).
+- [x] 4-6단계 — 저장/통계 로직을 `data-manager.js`의
+      `LocalDataManager` 객체로 분리하고, 통계 대시보드·프로필 편집
+      화면을 추가.
+      - **자동 저장**: 게임이 끝나면(결과 화면 진입 시) 더 이상 이름을
+        입력받지 않고 바로 `LocalDataManager.recordGameResult()`로
+        저장한다. 저장되는 이름은 프로필에 저장된 닉네임(없으면
+        "익명"). 결과 화면에는 "OO 님으로 자동 저장되었습니다"
+        안내(`#save-notice`)와 순위표가 바로 함께 뜬다(예전처럼
+        "이름 입력 → 기록 저장" 버튼을 누르는 단계 없음).
+      - `LocalDataManager`(`data-manager.js`)가 `localStorage` 2개
+        키를 전담: `week07_quiz_rankings`(게임 결과, 최근
+        `MAX_STORED_GAMES`=100판만 유지 — 저장할 때마다
+        `playedAt` 내림차순 정렬 후 오래된 것부터 버림)와
+        `week07_quiz_profile`(닉네임). `script.js`는 이 두 키를
+        직접 건드리지 않고 `LocalDataManager`의 메서드만 호출한다:
+        `recordGameResult`/`getLeaderboard`/`getRecentGames`/
+        `getStatsOverview`/`getPersonalStats`/`getProfile`/
+        `saveProfile`/`inferMode`.
+      - 저장되는 기록에 `categoryBreakdown`(그 판의 카테고리별
+        정답/전체 문항 수, `computeCategoryBreakdown()`으로 계산)을
+        추가해, "전체 도전"/"스피드 퀴즈"처럼 여러 카테고리가 섞인
+        판도 통계 대시보드의 카테고리별 정답률 집계에 반영되게 했다.
+      - 모든 화면 상단에 고정 헤더(`.app-header`)를 추가해 "📊 통계"
+        (`#stats-btn`)/"👤 프로필"(`#profile-btn`) 버튼을 어느
+        화면에서든(퀴즈 진행 중에도) 누를 수 있게 했다. 스피드 퀴즈
+        도중 열었다면 `pauseSpeedTimerIfNeeded()`가 카운트다운을
+        멈추고, "닫기"로 돌아오면 `resumeSpeedTimerIfNeeded()`가
+        남은 시간 그대로 이어서 진행한다(`startSpeedCountdown()`를
+        양쪽에서 재사용).
+      - **통계 대시보드**(`#stats-screen`): 전체 요약(총 플레이
+        횟수·전체 평균 정답률·모드별 최고 점수), 카테고리별 정답률,
+        최근 플레이 기록 10건.
+      - **프로필 편집**(`#profile-screen`): 닉네임 입력/저장(저장하면
+        다음 게임부터 자동 저장에 쓰임) + 그 닉네임 소속 기록만
+        필터링한 개인 전적(플레이 횟수·평균 정답률·카테고리별
+        정답률). 닉네임으로만 식별하므로 동일한 닉네임을 쓰는 다른
+        플레이가 섞여 집계될 수 있다는 한계가 있음(로그인 시스템
+        없음).
 
 ## Tech stack
-순수 HTML/CSS/JS, 3개 파일로 분리(`index.html`/`style.css`/
-`script.js`) — 프레임워크/빌드 단계 없음, `week06/web_version`의
-to-do 앱과 동일한 패턴.
+순수 HTML/CSS/JS, 4개 파일로 분리(`index.html`/`style.css`/
+`data-manager.js`/`script.js`) — 프레임워크/빌드 단계 없음,
+`week06/web_version`의 to-do 앱과 동일한 패턴.
 
 ## Files
-- `index.html` — 시작 화면(게임모드 3종 + 카테고리 그리드) + 퀴즈
-  진행 화면(난이도 배지/실시간 점수·연속 정답/타이머/힌트 버튼) +
-  결과 화면(모드/점수/총점/카테고리별 정답 수 + 이름 입력 + 모드별
-  순위표 3구역) 마크업.
+- `index.html` — 상단 고정 헤더(통계/프로필 버튼) + 시작 화면(게임모드
+  3종 + 카테고리 그리드) + 퀴즈 진행 화면(난이도 배지/실시간 점수·
+  연속 정답·콤보 표시/타이머/힌트 버튼) + 결과 화면(모드/점수/총점/
+  카테고리별 정답 수/자동 저장 안내 + 모드별 순위표 3구역) + 통계
+  대시보드 화면 + 프로필 편집 화면 마크업. `data-manager.js`를
+  `script.js`보다 먼저 로드한다(의존 관계).
 - `style.css` — 화면별 스타일. 보기 버튼은 `.choice-btn`에
   `.correct`/`.incorrect` 클래스를 토글해 정/오답을 색으로 구분한다.
   난이도 배지는 `.difficulty-easy`/`.difficulty-medium`/
   `.difficulty-hard`로 색 구분.
+- `data-manager.js` — `LocalDataManager` 객체. `localStorage` 읽기·
+  쓰기를 전담하고(`week07_quiz_rankings`/`week07_quiz_profile`),
+  게임 결과 자동 저장(`recordGameResult`, 최근 100판만 유지),
+  순위표(`getLeaderboard`)·통계 대시보드(`getStatsOverview`,
+  `getRecentGames`)·프로필(`getProfile`/`saveProfile`/
+  `getPersonalStats`)용 메서드를 제공한다. `script.js`와 앞으로
+  추가될 화면은 이 객체를 통해서만 저장 데이터에 접근해야 한다.
 - `script.js` — `QUESTIONS` 데이터(40문제, `difficulty`/`hint` 포함),
-  게임모드·카테고리 선택 UI, 퀴즈 진행 로직(힌트, 스피드 모드 타이머),
-  점수 계산을 전담하는 `ScoreManager`/`SCORE_RULES`, 그리고 결과
-  화면/순위 기록 로직(`showResultScreen`/`renderLeaderboard`/
-  `loadRankings`/`saveRankings`/`gradeMessage`/`formatElapsed`/
-  `inferMode`). 순위 기록은 PRD 데이터 모델
-  `{id, name, score, total, playedAt}`에 `points`/`mode`/`category`를
-  더해 저장하며, 플레이할 때마다 기존 기록 위에 누적된다(덮어쓰지
-  않음). 소요시간은 `startBtn` 클릭 시점(`quizStartTime`)부터 마지막
-  문제의 "결과 보기" 클릭 시점까지로 측정한다.
+  게임모드·카테고리 선택 UI, 퀴즈 진행 로직(힌트, 스피드 모드 타이머
+  일시정지/재개), 점수 계산을 전담하는 `ScoreManager`/`SCORE_RULES`,
+  결과 화면 로직(`showResultScreen`/`computeCategoryBreakdown`/
+  `renderLeaderboard`/`gradeMessage`/`formatElapsed`), 그리고 통계·
+  프로필 화면 로직(`renderStatsDashboard`/`renderProfileScreen`/
+  `renderProfileStats`)과 헤더 내비게이션(`currentVisibleScreen`/
+  `pauseSpeedTimerIfNeeded`/`resumeSpeedTimerIfNeeded`). 소요시간은
+  `startBtn` 클릭 시점(`quizStartTime`)부터 마지막 문제의 "결과 보기"
+  클릭 시점까지로 측정한다.
 
 ## Notes
 - 문제 데이터는 모두 사전에 확인된 사실 기반으로 직접 작성했다

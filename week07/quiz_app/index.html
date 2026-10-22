@@ -8,19 +8,25 @@
 </head>
 <body>
   <div class="app">
+    <header class="app-header">
+      <button id="stats-btn" class="header-btn" type="button">📊 통계</button>
+      <button id="profile-btn" class="header-btn" type="button">👤 프로필</button>
+      <button id="teacher-btn" class="header-btn" type="button">👩‍🏫 선생님</button>
+    </header>
+
     <section id="start-screen" class="screen">
       <h1>상식 퀴즈</h1>
       <p class="subtitle">게임 모드를 선택하고 시작하세요 (카테고리당 10문제, 전체 40문제)</p>
 
       <div class="mode-grid" id="mode-grid">
         <button class="mode-card" data-mode="full">
-          전체 도전<span class="mode-desc">40문제 전체 · 제한시간 없음</span>
+          전체 도전<span class="mode-desc">40문제 무작위 · 제한시간 없음</span>
         </button>
         <button class="mode-card" data-mode="category">
           카테고리별<span class="mode-desc">카테고리 1개 · 10문제</span>
         </button>
         <button class="mode-card" data-mode="speed">
-          스피드 퀴즈<span class="mode-desc">40문제 · 문제당 10초 제한</span>
+          스피드 퀴즈<span class="mode-desc">무작위 20문제 · 문제당 15초</span>
         </button>
       </div>
 
@@ -39,6 +45,7 @@
         <p class="quiz-progress" id="quiz-progress"></p>
         <p class="quiz-live-score" id="quiz-live-score"></p>
       </div>
+      <span class="combo-indicator hidden" id="combo-indicator"></span>
       <p class="quiz-timer hidden" id="quiz-timer"></p>
       <span class="difficulty-badge" id="difficulty-badge"></span>
       <p class="quiz-question" id="quiz-question"></p>
@@ -56,6 +63,7 @@
       <p class="result-score" id="result-score"></p>
       <p class="result-time" id="result-time"></p>
       <p class="result-grade" id="result-grade"></p>
+      <p class="result-summary" id="result-summary"></p>
       <ul class="category-breakdown" id="category-breakdown"></ul>
 
       <div id="review-section" class="hidden">
@@ -63,12 +71,9 @@
         <ul class="review-list" id="review-list"></ul>
       </div>
 
-      <div id="name-entry">
-        <input type="text" id="player-name" placeholder="이름(닉네임)을 입력하세요" maxlength="20">
-        <button id="submit-score-btn" class="submit-btn">기록 저장</button>
-      </div>
+      <p class="save-notice" id="save-notice"></p>
 
-      <div id="leaderboard-section" class="hidden">
+      <div id="leaderboard-section">
         <h3>순위표</h3>
         <div class="leaderboard-group">
           <h4>전체 도전</h4>
@@ -85,8 +90,77 @@
         <button id="replay-btn" class="replay-btn">다시 플레이</button>
       </div>
     </section>
+
+    <section id="stats-screen" class="screen hidden">
+      <h2>통계 대시보드</h2>
+      <div class="stats-block">
+        <h3>전체 요약</h3>
+        <p id="stats-overall"></p>
+        <ul class="stats-list" id="stats-best-list"></ul>
+      </div>
+      <div class="stats-block">
+        <h3>카테고리별 정답률</h3>
+        <ul class="stats-list" id="stats-category-list"></ul>
+      </div>
+      <div class="stats-block">
+        <h3>최근 플레이 기록</h3>
+        <ul class="stats-list" id="stats-recent-list"></ul>
+      </div>
+      <button id="stats-back-btn" class="back-btn" type="button">닫기</button>
+    </section>
+
+    <section id="profile-screen" class="screen hidden">
+      <h2>프로필 편집</h2>
+      <div class="profile-edit">
+        <input type="text" id="profile-name-input" placeholder="닉네임을 입력하세요" maxlength="20">
+        <button id="profile-save-btn" class="submit-btn" type="button">저장</button>
+      </div>
+      <p class="profile-saved-msg hidden" id="profile-saved-msg">저장되었습니다. 다음 게임부터 이 닉네임으로 자동 저장돼요.</p>
+      <div class="stats-block">
+        <h3>내 전적</h3>
+        <p id="profile-stats-overall"></p>
+        <ul class="stats-list" id="profile-stats-category-list"></ul>
+      </div>
+      <button id="profile-back-btn" class="back-btn" type="button">닫기</button>
+    </section>
+
+    <section id="teacher-pin-screen" class="screen hidden">
+      <h2>선생님 모드</h2>
+      <p class="subtitle">PIN 4자리를 입력하세요</p>
+      <div class="profile-edit">
+        <input type="password" id="teacher-pin-input" inputmode="numeric" maxlength="4" placeholder="PIN">
+        <button id="teacher-pin-submit-btn" class="submit-btn" type="button">확인</button>
+      </div>
+      <p class="teacher-pin-error hidden" id="teacher-pin-error">PIN이 올바르지 않습니다.</p>
+      <button id="teacher-pin-back-btn" class="back-btn" type="button">닫기</button>
+    </section>
+
+    <section id="teacher-screen" class="screen hidden">
+      <h2>선생님 모드</h2>
+      <p class="teacher-summary" id="teacher-summary"></p>
+      <div class="teacher-tabs" id="teacher-tabs">
+        <button class="teacher-tab selected" type="button" data-teacher-tab="import">가져오기</button>
+        <button class="teacher-tab" type="button" data-teacher-tab="roster">명단</button>
+        <button class="teacher-tab" type="button" data-teacher-tab="compare">비교</button>
+        <button class="teacher-tab" type="button" data-teacher-tab="report">보고서</button>
+      </div>
+      <div class="teacher-panel" id="teacher-import">
+        <p class="teacher-placeholder">준비 중입니다.</p>
+      </div>
+      <div class="teacher-panel hidden" id="teacher-roster">
+        <p class="teacher-placeholder">준비 중입니다.</p>
+      </div>
+      <div class="teacher-panel hidden" id="teacher-compare">
+        <p class="teacher-placeholder">준비 중입니다.</p>
+      </div>
+      <div class="teacher-panel hidden" id="teacher-report">
+        <p class="teacher-placeholder">준비 중입니다.</p>
+      </div>
+      <button id="teacher-back-btn" class="back-btn" type="button">닫기</button>
+    </section>
   </div>
 
+  <script src="data-manager.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

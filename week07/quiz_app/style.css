@@ -16,6 +16,23 @@ body {
   margin: 0 auto;
 }
 
+.app-header {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.header-btn {
+  padding: 6px 12px;
+  border: 1px solid #d0d0d5;
+  border-radius: 999px;
+  background: #fff;
+  color: #444;
+  font-size: 13px;
+  cursor: pointer;
+}
+
 .screen {
   background: #fff;
   border-radius: 10px;
@@ -37,28 +54,31 @@ h1 {
 
 .mode-grid {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 16px;
 }
 
 .mode-card {
   display: flex;
+  flex: 1 1 0;
+  min-width: 90px;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  padding: 14px 16px;
+  padding: 10px 10px;
   border: 1px solid #d0d0d5;
   border-radius: 8px;
   background: #fff;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: bold;
   text-align: left;
   cursor: pointer;
 }
 
 .mode-card .mode-desc {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: normal;
   color: #666;
 }
@@ -136,10 +156,22 @@ h1 {
 }
 
 .quiz-timer {
-  color: #b3261e;
+  color: #444;
   font-size: 14px;
   font-weight: bold;
   margin: 0 0 8px;
+}
+
+.quiz-timer.warning {
+  color: #ff3b30;
+}
+
+.combo-indicator {
+  display: inline-block;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: bold;
+  color: #ff7a00;
 }
 
 .difficulty-badge {
@@ -285,6 +317,12 @@ h1 {
 .result-grade {
   font-size: 18px;
   font-weight: bold;
+  margin: 0 0 8px;
+}
+
+.result-summary {
+  color: #666;
+  font-size: 13px;
   margin: 0 0 20px;
 }
 
@@ -346,18 +384,74 @@ h1 {
   margin-top: 4px;
 }
 
-#name-entry {
+.save-notice {
+  font-size: 13px;
+  color: #1f7a3a;
+  background: #e6f9ec;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 0 0 16px;
+}
+
+.profile-edit {
   display: flex;
   gap: 8px;
   margin-bottom: 8px;
 }
 
-#name-entry input {
+.profile-edit input {
   flex: 1;
   padding: 10px;
   border: 1px solid #d0d0d5;
   border-radius: 8px;
   font-size: 14px;
+}
+
+.profile-saved-msg {
+  font-size: 13px;
+  color: #1f7a3a;
+  margin: 0 0 16px;
+}
+
+.stats-block {
+  text-align: left;
+  margin-bottom: 20px;
+}
+
+.stats-block h3 {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+
+.stats-block p {
+  font-size: 14px;
+  color: #444;
+  margin: 0 0 6px;
+}
+
+.stats-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 13px;
+  color: #444;
+}
+
+.stats-list li {
+  padding: 4px 0;
+  border-bottom: 1px solid #eee;
+}
+
+.back-btn {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #d0d0d5;
+  border-radius: 8px;
+  background: #fff;
+  color: #444;
+  font-size: 14px;
+  cursor: pointer;
+  margin-top: 8px;
 }
 
 .submit-btn,
@@ -407,4 +501,49 @@ h1 {
   color: #666;
   font-size: 13px;
   margin: 0 0 4px;
+}
+
+.teacher-pin-error {
+  font-size: 13px;
+  color: #b3261e;
+  margin: 0 0 12px;
+}
+
+.teacher-summary {
+  color: #666;
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+
+.teacher-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.teacher-tab {
+  padding: 8px 4px;
+  border: 1px solid #d0d0d5;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.teacher-tab.selected {
+  background: #007aff;
+  border-color: #007aff;
+  color: #fff;
+}
+
+.teacher-panel {
+  text-align: left;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+.teacher-placeholder {
+  color: #999;
+  text-align: center;
 }
