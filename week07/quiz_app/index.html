@@ -3,17 +3,22 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>상식 퀴즈</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app">
-    <header class="app-header">
-      <button id="stats-btn" class="header-btn" type="button">📊 통계</button>
-      <button id="profile-btn" class="header-btn" type="button">👤 프로필</button>
-      <button id="teacher-btn" class="header-btn" type="button">👩‍🏫 선생님</button>
-    </header>
+  <nav class="app-nav">
+    <span class="app-title">퀴즈 마스터</span>
+    <div class="nav-actions">
+      <button id="leaderboard-btn" class="nav-btn" type="button">순위표</button>
+      <button id="stats-btn" class="nav-btn" type="button">통계</button>
+      <button id="profile-btn" class="nav-btn" type="button">프로필</button>
+      <button id="teacher-btn" class="nav-btn" type="button" aria-label="선생님 모드">👩‍🏫</button>
+    </div>
+  </nav>
 
+  <div class="app">
     <section id="start-screen" class="screen">
       <h1>상식 퀴즈</h1>
       <p class="subtitle">게임 모드를 선택하고 시작하세요 (카테고리당 10문제, 전체 40문제)</p>
@@ -59,11 +64,25 @@
     <section id="result-screen" class="screen hidden">
       <h2>결과</h2>
       <p class="result-mode" id="result-mode"></p>
-      <p class="result-points" id="result-points"></p>
-      <p class="result-score" id="result-score"></p>
-      <p class="result-time" id="result-time"></p>
+      <div class="result-cards">
+        <div class="result-card">
+          <span class="result-card-label">최종 점수</span>
+          <span class="result-card-value" id="result-points"></span>
+        </div>
+        <div class="result-card">
+          <span class="result-card-label">정답 개수</span>
+          <span class="result-card-value" id="result-correct"></span>
+        </div>
+        <div class="result-card">
+          <span class="result-card-label">정답률</span>
+          <span class="result-card-value" id="result-accuracy"></span>
+        </div>
+      </div>
       <p class="result-grade" id="result-grade"></p>
+      <p class="result-time" id="result-time"></p>
       <p class="result-summary" id="result-summary"></p>
+
+      <h3 class="result-section-title">카테고리별 성적</h3>
       <ul class="category-breakdown" id="category-breakdown"></ul>
 
       <div id="review-section" class="hidden">
@@ -73,70 +92,148 @@
 
       <p class="save-notice" id="save-notice"></p>
 
-      <div id="leaderboard-section">
-        <h3>순위표</h3>
-        <div class="leaderboard-group">
-          <h4>전체 도전</h4>
-          <ol class="leaderboard" id="leaderboard-full"></ol>
-        </div>
-        <div class="leaderboard-group">
-          <h4>카테고리별</h4>
-          <ol class="leaderboard" id="leaderboard-category"></ol>
-        </div>
-        <div class="leaderboard-group">
-          <h4>스피드 퀴즈</h4>
-          <ol class="leaderboard" id="leaderboard-speed"></ol>
-        </div>
-        <button id="replay-btn" class="replay-btn">다시 플레이</button>
+      <div class="result-actions">
+        <button id="restart-btn" class="primary-btn" type="button">다시 시작</button>
+        <button id="share-btn" class="secondary-btn" type="button">결과 공유</button>
+        <button id="rank-check-btn" class="secondary-btn" type="button">순위 확인</button>
       </div>
     </section>
+  </div>
 
-    <section id="stats-screen" class="screen hidden">
-      <h2>통계 대시보드</h2>
-      <div class="stats-block">
-        <h3>전체 요약</h3>
-        <p id="stats-overall"></p>
-        <ul class="stats-list" id="stats-best-list"></ul>
+  <div class="modal hidden" id="leaderboard-modal">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="leaderboard-title">
+      <button class="modal-close" type="button" aria-label="닫기">×</button>
+      <h2 id="leaderboard-title">순위표</h2>
+      <div class="leaderboard-filters">
+        <label>모드
+          <select id="lb-mode">
+            <option value="full">전체 도전</option>
+            <option value="category">카테고리별</option>
+            <option value="speed">스피드 퀴즈</option>
+          </select>
+        </label>
+        <label>기간
+          <select id="lb-period">
+            <option value="all">전체</option>
+            <option value="weekly">주간</option>
+            <option value="daily">일일</option>
+          </select>
+        </label>
+        <label>카테고리
+          <select id="lb-category">
+            <option value="all">전체</option>
+            <option value="history">한국사</option>
+            <option value="science">과학</option>
+            <option value="geography">지리</option>
+            <option value="general">일반 상식</option>
+          </select>
+        </label>
       </div>
-      <div class="stats-block">
-        <h3>카테고리별 정답률</h3>
-        <ul class="stats-list" id="stats-category-list"></ul>
+      <div class="table-wrap">
+        <table class="leaderboard-table">
+          <thead>
+            <tr><th>순위</th><th>플레이어</th><th>점수</th><th>정답률</th><th>날짜</th></tr>
+          </thead>
+          <tbody id="lb-body"></tbody>
+        </table>
       </div>
-      <div class="stats-block">
-        <h3>최근 플레이 기록</h3>
-        <ul class="stats-list" id="stats-recent-list"></ul>
+      <p class="empty-text hidden" id="lb-empty">아직 기록이 없습니다</p>
+      <div class="personal-best">
+        <h3 id="personal-best-title">개인 최고 기록</h3>
+        <p id="personal-best"></p>
       </div>
-      <button id="stats-back-btn" class="back-btn" type="button">닫기</button>
-    </section>
+    </div>
+  </div>
 
-    <section id="profile-screen" class="screen hidden">
-      <h2>프로필 편집</h2>
-      <div class="profile-edit">
-        <input type="text" id="profile-name-input" placeholder="닉네임을 입력하세요" maxlength="20">
-        <button id="profile-save-btn" class="submit-btn" type="button">저장</button>
-      </div>
-      <p class="profile-saved-msg hidden" id="profile-saved-msg">저장되었습니다. 다음 게임부터 이 닉네임으로 자동 저장돼요.</p>
-      <div class="stats-block">
-        <h3>내 전적</h3>
-        <p id="profile-stats-overall"></p>
-        <ul class="stats-list" id="profile-stats-category-list"></ul>
-      </div>
-      <button id="profile-back-btn" class="back-btn" type="button">닫기</button>
-    </section>
+  <div class="modal hidden" id="stats-modal">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="stats-title">
+      <button class="modal-close" type="button" aria-label="닫기">×</button>
+      <h2 id="stats-title">통계</h2>
+      <p class="stats-note hidden" id="stats-legacy-note">새 형식의 게임 기록이 아직 없어 이전 순위 기록으로 집계했습니다. 저장되지 않았던 항목은 0으로 표시됩니다.</p>
 
-    <section id="teacher-pin-screen" class="screen hidden">
-      <h2>선생님 모드</h2>
+      <div class="stats-block">
+        <h3>전체 성과</h3>
+        <div class="stat-tiles" id="stats-tiles"></div>
+        <div class="level-box">
+          <div class="level-head">
+            <span id="stats-level"></span>
+            <span id="stats-xp"></span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="stats-xp-bar"></div></div>
+          <p class="bar-detail" id="stats-xp-next"></p>
+        </div>
+      </div>
+
+      <div class="stats-block">
+        <h3>카테고리별 성과</h3>
+        <ul class="bar-list" id="stats-category-bars"></ul>
+      </div>
+
+      <div class="stats-block">
+        <h3>난이도별 정답률</h3>
+        <ul class="bar-list" id="stats-difficulty-bars"></ul>
+      </div>
+
+      <div class="stats-block">
+        <h3>최근 10게임 추이</h3>
+        <div class="trend-chart" id="stats-trend"></div>
+        <p class="empty-text hidden" id="stats-trend-empty">아직 기록이 없습니다</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="profile-modal">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+      <button class="modal-close" type="button" aria-label="닫기">×</button>
+      <h2 id="profile-title">프로필</h2>
+
+      <div class="profile-head">
+        <span class="profile-avatar" id="profile-avatar-preview"></span>
+        <div class="profile-info">
+          <input type="text" id="profile-name-input" placeholder="Player" maxlength="10" aria-label="이름">
+          <p class="profile-meta" id="profile-meta"></p>
+        </div>
+      </div>
+
+      <div class="stats-block">
+        <h3>아바타</h3>
+        <div class="avatar-grid" id="avatar-grid"></div>
+      </div>
+
+      <div class="stats-block">
+        <h3>게임 통계 요약</h3>
+        <div class="stat-tiles" id="profile-summary"></div>
+      </div>
+
+      <div class="profile-actions">
+        <button id="profile-save-btn" class="primary-btn" type="button">저장</button>
+        <button id="backup-btn" class="secondary-btn" type="button">데이터 백업</button>
+        <button id="restore-btn" class="secondary-btn" type="button">데이터 복원</button>
+        <button id="reset-btn" class="danger-btn" type="button">초기화</button>
+      </div>
+      <button id="sample-data-btn" class="text-btn" type="button">샘플 데이터 불러오기 (데모용)</button>
+      <input type="file" id="restore-input" accept="application/json,.json" hidden>
+      <p class="profile-msg hidden" id="profile-msg" role="status"></p>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="teacher-pin-modal">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="teacher-pin-title">
+      <button class="modal-close" type="button" aria-label="닫기">×</button>
+      <h2 id="teacher-pin-title">선생님 모드</h2>
       <p class="subtitle">PIN 4자리를 입력하세요</p>
       <div class="profile-edit">
         <input type="password" id="teacher-pin-input" inputmode="numeric" maxlength="4" placeholder="PIN">
-        <button id="teacher-pin-submit-btn" class="submit-btn" type="button">확인</button>
+        <button id="teacher-pin-submit-btn" class="primary-btn" type="button">확인</button>
       </div>
       <p class="teacher-pin-error hidden" id="teacher-pin-error">PIN이 올바르지 않습니다.</p>
-      <button id="teacher-pin-back-btn" class="back-btn" type="button">닫기</button>
-    </section>
+    </div>
+  </div>
 
-    <section id="teacher-screen" class="screen hidden">
-      <h2>선생님 모드</h2>
+  <div class="modal hidden" id="teacher-modal">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="teacher-title">
+      <button class="modal-close" type="button" aria-label="닫기">×</button>
+      <h2 id="teacher-title">선생님 모드</h2>
       <p class="teacher-summary" id="teacher-summary"></p>
       <div class="teacher-tabs" id="teacher-tabs">
         <button class="teacher-tab selected" type="button" data-teacher-tab="import">가져오기</button>
@@ -156,11 +253,13 @@
       <div class="teacher-panel hidden" id="teacher-report">
         <p class="teacher-placeholder">준비 중입니다.</p>
       </div>
-      <button id="teacher-back-btn" class="back-btn" type="button">닫기</button>
-    </section>
+    </div>
   </div>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
   <script src="data-manager.js"></script>
   <script src="script.js"></script>
+  <script src="sample-data.js"></script>
 </body>
 </html>
