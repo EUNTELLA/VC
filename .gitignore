@@ -11,7 +11,5 @@ model/
 Thumbs.db
 .DS_Store
 
-.env
-
-# Generated from .env by pbl/time_tracker/build_config.ps1 (contains the API key)
-pbl/time_tracker/config.js
+.env 
+# google/gemma-4-26b-a4b-it:free
