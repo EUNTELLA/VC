@@ -20,6 +20,12 @@ Current contents (see each path's own `claude.md` for details):
   app, moved here from `week04/web_version/`
 - `week07/quiz_app/` — 4-choice trivia quiz game, in progress (see
   `week07/PRD.md` and `week07/prompts.md`)
+- `week08/` — presentation notes (`pre.md`, `presentation.md`), not a
+  runnable sub-project
+- `pbl/time_tracker/` — AI-chat time tracker: paste a whole day's
+  activities in natural language, an LLM (called directly from the
+  browser via OpenRouter, using a user-supplied key) extracts them into
+  a timeline/untimed-activity list (see `pbl/time_tracker/PRD.md`)
 
 ## Commands
 
@@ -89,6 +95,34 @@ install on Windows.
 - Trained models are saved with `joblib` to a `model/` folder local to
   each sub-project (not shared/committed across sub-projects).
 
+
+## week07/quiz_app custom slash commands
+
+`.claude/commands/` has custom slash commands for maintaining the
+`week07/quiz_app` question bank and its teacher dashboard — check there
+before hand-editing `QUESTIONS` or building similar features manually,
+since one of these commands likely already covers it:
+
+- `/quiz-add`, `/quiz-daily` — add a new question (daily variant also
+  tops up under-represented categories).
+- `/quiz-check` — verify a question's `answerIndex` is factually
+  correct.
+- `/quiz-validate` — check questions against the cross-verification
+  guideline below.
+- `/quiz-range` — read-only structure/distribution check over a number
+  range.
+- `/quiz-leaderboard`, `/quiz-stats` — inspect or extend the
+  `LocalDataManager` leaderboard/stats methods and their UI.
+- `/teacher-setup`, `/teacher-import`, `/teacher-roster`,
+  `/teacher-compare`, `/teacher-report` — build out the teacher
+  dashboard (PIN-gated entry, import/merge student exports, roster
+  table, student comparison, CSV/print reports) one piece at a time.
+- `/teacher-mode [PIN] [--from <step>] [--only <step>]` — runs the five
+  `teacher-*` commands above in order as one pipeline.
+
+Commands that modify `week07/quiz_app` record what they did in
+`week07/quiz_app/claude.md`'s `## Progress`/`## Notes` sections — read
+that file for the current state before resuming this work.
 
 ## 퀴즈문제 교차 검증 가이드라인
 
