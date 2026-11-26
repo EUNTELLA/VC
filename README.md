@@ -35,3 +35,12 @@ python app.py                      # web_version (http://127.0.0.1:5000)
 각 하위 폴더의 `claude.md`에 해당 버전의 기술 스택, 파일 구성,
 전처리 방식(캔버스 이미지를 MNIST 형식에 맞게 정렬하는 방법) 등이
 자세히 정리되어 있습니다.
+
+## pbl — AI 타임트래커
+
+하루 일과를 자연어로 적으면 AI(OpenRouter)가 시간대별로 정리해 다이어리
+기록지에 채워주는 웹앱입니다. 주간 보기와 템플릿 기능이 있고, 서버 없이
+`Open_App.bat` 더블클릭만으로 실행됩니다.
+
+자세한 내용과 실행 방법은 [`pbl/time_tracker/README.md`](pbl/time_tracker/README.md)를
+참고하세요.
