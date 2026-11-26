@@ -1,0 +1,143 @@
+<!-- Created: 2026-11-26 10:49:25 -->
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI 타임트래커</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <h1>DAILY</h1>
+      <div class="header-actions">
+        <button id="clear-day-btn" class="header-btn danger" type="button">이 날 기록 지우기</button>
+        <button id="templates-btn" class="header-btn" type="button">📋 템플릿</button>
+        <button id="settings-btn" class="header-btn" type="button">⚙️ 설정</button>
+      </div>
+    </header>
+
+    <section class="weekly" aria-label="이번 주">
+      <div class="weekly-head">
+        <span class="weekly-title">WEEKLY</span>
+        <span class="weekly-total" id="week-total"></span>
+      </div>
+      <div class="week-strip" id="week-strip"></div>
+    </section>
+
+    <main class="sheet">
+      <section class="sheet-top">
+        <div class="date-box">
+          <span class="field-tag">날짜</span>
+          <span class="date-text" id="date-text"></span>
+        </div>
+        <label class="motto-box">
+          <span class="quote-mark">“</span>
+          <input id="motto-input" type="text" maxlength="80" placeholder="오늘의 한 줄 다짐을 적어보세요">
+          <span class="quote-mark">”</span>
+        </label>
+      </section>
+
+      <section class="sheet-body">
+        <div class="timeline-area">
+          <div class="timeline-head">
+            <span></span>
+            <span class="field-tag">시간 기록</span>
+          </div>
+          <div class="timeline" id="timeline"></div>
+        </div>
+
+        <div class="side-area">
+          <div class="side-section">
+            <span class="field-tag">할 일 · 시간 미지정 활동</span>
+            <ul class="todo-list" id="todo-list"></ul>
+            <p class="empty-hint hidden" id="todo-empty-hint">아직 없습니다.</p>
+          </div>
+
+          <div class="side-section">
+            <label class="field-tag" for="notes-input">보고 느낀 것</label>
+            <textarea id="notes-input" class="reflection-input" rows="10"></textarea>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="ai-panel hidden" id="ai-panel" role="dialog" aria-labelledby="ai-panel-title">
+    <div class="ai-panel-head">
+      <h2 id="ai-panel-title">✨ AI에게 하루 이야기하기</h2>
+      <button id="ai-close-btn" class="icon-btn" type="button" aria-label="닫기">×</button>
+    </div>
+    <textarea
+      id="day-input"
+      rows="7"
+      placeholder="오늘 한 일을 자유롭게 적어보세요. 예) 10시부터 12시까지 공부했어. 점심 먹고 2시부터 6시까지 회의. 보고서는 끝냈는데 BP 조사는 못 했다. 회의가 길어서 집중이 흩어진 것 같다."
+    ></textarea>
+    <p class="ai-hint">Ctrl + Enter로 바로 보낼 수 있어요. 템플릿 이름을 적으면 그 템플릿이 그대로 들어갑니다.</p>
+    <div class="template-chips hidden" id="template-chips">
+      <span class="chips-label">바로 넣기</span>
+      <div class="chips" id="template-chip-list"></div>
+    </div>
+    <p class="status-message hidden" id="status-message"></p>
+    <button id="submit-btn" class="primary-btn" type="button" disabled>하루 기록 만들기</button>
+  </div>
+
+  <button id="ai-fab" class="ai-fab" type="button" aria-label="AI로 기록하기">✨</button>
+  <div class="toast hidden" id="toast"></div>
+
+  <div class="modal-overlay hidden" id="templates-overlay">
+    <div class="modal modal-wide" role="dialog" aria-labelledby="templates-title">
+      <div class="ai-panel-head">
+        <h2 id="templates-title">📋 템플릿</h2>
+        <button id="templates-close-btn" class="icon-btn" type="button" aria-label="닫기">×</button>
+      </div>
+      <p class="modal-desc">자주 반복되는 일과를 저장해 두면, AI 입력에서 이름만 언급해도 그대로 추가됩니다.</p>
+
+      <ul class="template-list" id="template-list"></ul>
+      <p class="empty-hint hidden" id="template-empty-hint">아직 템플릿이 없습니다.</p>
+
+      <h3 class="modal-subtitle">새 템플릿</h3>
+      <label class="field-label" for="template-name-input">이름</label>
+      <input id="template-name-input" type="text" maxlength="30" placeholder="예: 출근 루틴">
+
+      <label class="field-label" for="template-text-input">내용 (자연어로 설명하면 AI가 만들어요)</label>
+      <textarea id="template-text-input" rows="4" placeholder="예) 7시 기상, 7시 반부터 8시까지 아침 먹고, 8시부터 9시까지 지하철로 출근. 9시부터 6시까지 근무."></textarea>
+
+      <p class="status-message hidden" id="template-status"></p>
+      <div class="modal-actions">
+        <button id="template-from-day-btn" class="secondary-btn" type="button">선택한 날 기록으로 저장</button>
+        <button id="template-ai-btn" class="primary-btn" type="button">AI로 만들기</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="settings-overlay">
+    <div class="modal" id="settings-modal">
+      <h2>설정</h2>
+      <label class="field-label" for="api-key-input">OpenRouter API 키</label>
+      <input id="api-key-input" type="password" placeholder="sk-or-v1-...">
+
+      <label class="field-label" for="model-select">모델</label>
+      <select id="model-select">
+        <option value="openai/gpt-4o-mini">openai/gpt-4o-mini (추천 · 저렴하고 빠름)</option>
+        <option value="anthropic/claude-haiku-4.5">anthropic/claude-haiku-4.5 (품질 우선)</option>
+        <option value="google/gemini-2.5-flash">google/gemini-2.5-flash (가장 저렴)</option>
+        <option value="custom">직접 입력...</option>
+      </select>
+      <input id="model-custom-input" class="hidden" type="text" placeholder="예: openai/gpt-5-mini">
+
+      <div class="modal-actions">
+        <button id="settings-cancel-btn" class="secondary-btn" type="button">취소</button>
+        <button id="settings-save-btn" class="primary-btn" type="button">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
