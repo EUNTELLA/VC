@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "웹 문제 도우미",
+  "description": "Created: 2026-11-12 10:34:13. 현재 탭의 텍스트를 읽고 문제의 답과 풀이를 제공합니다.",
+  "version": "1.3.0",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["https://api.openai.com/*"],
+  "action": {"default_title": "클릭해서 페이지 읽고 정답 확인"},
+  "background": {"service_worker": "background.js"}
+}

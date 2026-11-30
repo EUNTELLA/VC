@@ -1,0 +1,45 @@
+<!-- Created: 2026-11-12 10:34:13 -->
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>웹 문제 도우미</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="reader.js"></script>
+</head>
+<body>
+  <header><span class="badge">PAGE SOLVER</span><h1>웹 문제 도우미</h1>
+    <p>아이콘을 누르면 페이지를 읽고 정답 번호를 자동으로 표시합니다.</p></header>
+  <main>
+    <details id="settings" open>
+      <summary>OpenAI 연결 설정</summary>
+      <label for="key">OpenAI API 키</label>
+      <input id="key" type="password" autocomplete="off" placeholder="API 키 입력">
+      <label for="model">모델 ID</label>
+      <input id="model" placeholder="사용 가능한 모델 ID 입력" autocomplete="off">
+      <label for="baseUrl">Base URL</label>
+      <input id="baseUrl" type="url" value="https://api.openai.com/v1" readonly>
+      <p class="hint">Responses API를 지원하고 본인 계정에서 사용할 수 있는 OpenAI 모델 ID를 입력하세요.</p>
+      <p class="hint">키는 브라우저 세션에만 보관됩니다. 브라우저를 종료하면 다시 입력하세요. API 사용 요금이 발생할 수 있습니다.</p>
+      <button id="save" class="secondary">저장하고 정답 확인</button>
+      <button id="forget" class="secondary">키 삭제</button>
+    </details>
+    <section>
+      <div class="section-heading"><h2>읽어온 문제</h2><button id="read" class="primary">현재 페이지 읽고 정답 확인</button></div>
+      <p id="source" class="hint"></p>
+      <p class="hint">페이지에서 문제를 드래그해 선택한 뒤 확장 프로그램을 열면 선택한 부분만 읽습니다.</p>
+      <label for="content">전송할 텍스트 · 직접 수정할 수 있어요</label>
+      <textarea id="content" rows="10" maxlength="24000" placeholder="페이지를 읽는 중…"></textarea>
+      <label for="question">추가 요청 (선택)</label>
+      <input id="question" maxlength="2000" placeholder="예: 3번 문제만 풀고 보기별 이유를 설명해 줘">
+      <p class="hint">키와 모델을 설정하면 상단 아이콘 클릭 시 페이지 텍스트를 OpenAI로 보내 자동 분석합니다. 내용을 수정했다면 아래 버튼을 누르세요.</p>
+      <button id="solve" class="secondary">수정한 내용으로 다시 분석</button>
+      <button id="cancel" class="secondary" hidden>중단</button>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+    <section><div class="section-heading"><h2>답과 풀이</h2><button id="copy" class="secondary" disabled>복사</button></div>
+      <div id="answer">아직 답변이 없습니다.</div></section>
+  </main>
+</body>
+</html>

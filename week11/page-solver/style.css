@@ -1,0 +1,24 @@
+/* Created: 2026-11-12 10:34:13 */
+:root { font-family: "Malgun Gothic", system-ui, sans-serif; color: #1f2937; background: #f2f5fa; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { padding: 28px 26px 18px; background: #182c4d; color: white; }
+.badge { font-size: 11px; letter-spacing: .18em; color: #9ec6ff; }
+h1 { font-size: 25px; margin: 10px 0; } header p { color: #d0def3; font-size: 13px; }
+main { padding: 20px; max-width: 900px; margin: auto; }
+section, details { background: white; border: 1px solid #dbe2ed; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+summary { font-weight: 700; cursor: pointer; }
+label { display: block; font-size: 13px; font-weight: 600; margin: 15px 0 7px; }
+input, textarea { width: 100%; padding: 11px; border: 1px solid #bdc9da; border-radius: 7px; font: inherit; font-size: 13px; }
+textarea { resize: vertical; line-height: 1.65; }
+button { border: 0; border-radius: 7px; padding: 10px 13px; font: inherit; font-size: 12px; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+.primary { background: #265ed4; color: white; font-weight: 700; }
+.secondary { background: #edf2fa; color: #284368; }
+.hint { font-size: 12px; color: #627089; line-height: 1.65; overflow-wrap: anywhere; }
+.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+h2 { font-size: 16px; margin: 0; }
+#status { font-size: 13px; line-height: 1.6; color: #26529b; }
+#status.error { color: #b42318; }
+#answer { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.9; margin-top: 16px; }
+:focus-visible { outline: 3px solid #85b4ff; outline-offset: 2px; }
