@@ -2,11 +2,16 @@
 # Browsers can't read .env from a file:// page, so this turns it into
 # config.js (gitignored), which index.html loads as a plain <script>.
 
-$envPath = Join-Path $PSScriptRoot '.env'
+$ErrorActionPreference = 'Stop'
+$envPaths = @(
+  (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) '.env'),
+  (Join-Path $PSScriptRoot '.env')
+)
 $outPath = Join-Path $PSScriptRoot 'config.js'
 $config = [ordered]@{ apiKey = ''; model = '' }
 
-if (Test-Path $envPath) {
+foreach ($envPath in $envPaths) {
+  if (!(Test-Path -LiteralPath $envPath)) { continue }
   foreach ($line in Get-Content $envPath -Encoding UTF8) {
     if ($line -notmatch '^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') { continue }
     $name = $matches[1]

@@ -11,5 +11,6 @@ model/
 Thumbs.db
 .DS_Store
 
-.env 
+.env
+pbl/time_tracker/config.js
 # google/gemma-4-26b-a4b-it:free

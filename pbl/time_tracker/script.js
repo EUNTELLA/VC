@@ -577,15 +577,15 @@ function handleMetaInput() {
 
 // Appends rather than overwrites, matching how entries accumulate across
 // multiple submissions on the same day.
-function mergeReflection(reflection) {
+function mergeReflection(reflection, dateStr = selectedDate) {
   const fields = Object.keys(reflection);
   if (fields.length === 0) return 0;
-  const meta = loadDayMeta(selectedDate);
+  const meta = loadDayMeta(dateStr);
   fields.forEach((field) => {
     meta[field] = meta[field].trim() ? `${meta[field].trimEnd()}\n${reflection[field]}` : reflection[field];
   });
-  saveDayMeta(selectedDate, meta);
-  renderDayMeta();
+  saveDayMeta(dateStr, meta);
+  if (selectedDate === dateStr) renderDayMeta();
   return fields.length;
 }
 
@@ -612,7 +612,7 @@ function canSubmitNow() {
 }
 
 function updateSubmitEnabled() {
-  els.submitBtn.disabled = !canSubmitNow();
+  els.submitBtn.disabled = isSubmitting || !canSubmitNow();
 }
 
 let isSubmitting = false;
@@ -635,12 +635,13 @@ async function handleSubmit() {
   }
   if (!text) return;
 
+  const targetDate = selectedDate;
   setSubmitting(true);
   hideStatus();
 
   try {
     const templates = loadTemplates();
-    const prompt = buildSystemPrompt(selectedDate, templates);
+    const prompt = buildSystemPrompt(targetDate, templates);
     const parsed = await callOpenRouter(settings.apiKey, settings.model, prompt, text);
     const usedTemplates = resolveTemplateNames(parsed.templates, templates);
     const normalized = normalizeEntries(parsed.entries)
@@ -651,19 +652,21 @@ async function handleSubmit() {
       showStatus('AI가 활동을 추출하지 못했습니다. 조금 더 구체적으로 적어보세요.', true);
     } else {
       if (normalized.length > 0) {
-        saveEntries(selectedDate, loadEntries(selectedDate).concat(normalized));
+        saveEntries(targetDate, loadEntries(targetDate).concat(normalized));
         render();
       }
-      const reflectionCount = mergeReflection(reflection);
-      els.dayInput.value = '';
-      closeAiPanel();
+      const reflectionCount = mergeReflection(reflection, targetDate);
+      if (els.dayInput.value.trim() === text) {
+        els.dayInput.value = '';
+        closeAiPanel();
+      }
       const parts = [];
       if (normalized.length > 0) parts.push(`활동 ${normalized.length}개`);
       if (reflectionCount > 0) parts.push('느낀 점');
       const templateNote = usedTemplates.length > 0
         ? ` (템플릿: ${usedTemplates.map((t) => t.name).join(', ')})`
         : '';
-      showToast(`${parts.join(', ')}을 기록했어요.${templateNote}`);
+      showToast(`${formatDateLabel(targetDate)}에 ${parts.join(', ')}을 기록했어요.${templateNote}`);
     }
   } catch (err) {
     showStatus(err.message || '알 수 없는 오류가 발생했습니다.', true);

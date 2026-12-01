@@ -7,6 +7,9 @@
 전체 요구사항/아키텍처 결정은 `PRD.md` 참고.
 
 ## Progress
+- [x] Launch config reads root `.env` then project `.env`; generated config is ignored.
+- [x] AI submissions retain their original date across navigation and preserve new drafts.
+- [x] Added offline regression checks: `node --test script.test.cjs`.
 - [x] MVP 구현 완료: 설정(API 키/모델) → 하루 텍스트 제출 → OpenRouter 호출 →
       JSON 파싱/정규화 → 타임라인(시각 있음) + 미지정 목록(시각 없음) 렌더링 →
       `localStorage` 날짜별 저장, 개별 삭제, 오늘 전체 삭제.
