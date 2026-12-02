@@ -127,3 +127,27 @@ test('offline changes survive reload and retry without storing API settings', as
   assert.equal(cloud.records.length, 1);
   assert.equal(cloud.records[0].value.notes, 'Offline');
 });
+
+test('an expired login page is reported without clearing pending changes', async () => {
+  const app = setup(); const a = app.makeClient();
+  a.store.setItem(KEY, JSON.stringify(value('Pending'))); a.client.track(KEY);
+  a.client.fetch = async () => new Response('<h1>Sign in</h1>', { headers: { 'Content-Type': 'text/html' } });
+  await a.client.sync();
+  assert.match(a.statuses.at(-1).message, /로그인/);
+  assert.equal(a.client.pending.has(KEY), true);
+  assert.equal(JSON.parse(a.store.getItem(KEY)).notes, 'Pending');
+});
+
+test('presentation directory routes and ZIP downloads preserve the API boundary', async () => {
+  const worker = createWorker({
+    '/presentation/index.html': {type:'text/html',body:'<h1>DAILY presentation</h1>'},
+    '/presentation/DAILY_PRESENTATION.zip': {type:'application/zip',encoding:'base64',body:Buffer.from('zip fixture').toString('base64')}
+  });
+  const directory = await worker.fetch(new Request('https://daily.test/presentation/'), {});
+  assert.equal(directory.status, 200); assert.match(await directory.text(), /presentation/);
+  const redirect = await worker.fetch(new Request('https://daily.test/presentation'), {});
+  assert.equal(redirect.headers.get('location'), 'https://daily.test/presentation/');
+  const archive = await worker.fetch(new Request('https://daily.test/presentation/DAILY_PRESENTATION.zip'), {});
+  assert.match(archive.headers.get('content-disposition'), /attachment/); assert.equal(await archive.text(), 'zip fixture');
+  assert.equal((await worker.fetch(new Request('https://daily.test/api/sync'), {})).status, 401);
+});

@@ -21,9 +21,6 @@ const TEMPLATES_KEY = 'pbl_timetracker_templates';
 const DEFAULT_MODEL = 'openai/gpt-4o-mini';
 const KNOWN_MODELS = ['openai/gpt-4o-mini', 'anthropic/claude-haiku-4.5', 'google/gemini-2.5-flash'];
 const VALID_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-// The sheet runs 04:00 -> 03:59 next day, like a paper planner, so a night's
-// sleep isn't split across the top and bottom of the page.
-const DAY_START_HOUR = 4;
 const DAY_MINUTES = 24 * 60;
 const TOAST_MS = 3000;
 
@@ -37,10 +34,75 @@ let syncClient = null;
 let editorSource = null;
 let undoAction = null;
 let undoTimer = null;
+let manualDraftKey = null;
+let manualDraftDirty = false;
+let aiDraftDate = null;
+let visibleEntryLimit = 50;
+const DRAFTS_KEY = 'pbl_timetracker_drafts';
+
+function setAppStatus(message, state = 'saved') {
+  if (!els.appStatus) return;
+  els.appStatus.textContent = message;
+  els.appStatus.setAttribute('data-state', state);
+}
+
+function readDrafts() {
+  try { const value = JSON.parse(localStorage.getItem(DRAFTS_KEY) || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
+  catch (error) { return {}; }
+}
+
+function writeDrafts(drafts) {
+  if (drafts.manual && !Object.keys(drafts.manual).length) delete drafts.manual;
+  if (drafts.ai && !Object.keys(drafts.ai).length) delete drafts.ai;
+  if (Object.keys(drafts).length) localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+  else localStorage.removeItem(DRAFTS_KEY);
+}
+
+function manualValues() {
+  return { title: els.entryTitleInput.value, date: els.entryDateInput.value, category: els.entryCategoryInput.value,
+    startTime: els.entryStartInput.value, endTime: els.entryEndInput.value, status: els.entryStatusInput.value };
+}
+
+function saveManualDraft() {
+  if (!manualDraftKey || !manualDraftDirty) return true;
+  try {
+    const drafts = readDrafts();
+    drafts.manual = drafts.manual || {};
+    drafts.manual[manualDraftKey] = { values: manualValues(), source: editorSource };
+    writeDrafts(drafts);
+    els.entryDraftStatus.textContent = '작성 중인 내용은 이 기기에 보관됩니다.';
+    return true;
+  } catch (error) { els.entryDraftStatus.textContent = '초안을 저장하지 못했습니다. 저장 공간을 확인하세요.'; return false; }
+}
+
+function clearManualDraft() {
+  const drafts = readDrafts();
+  if (drafts.manual && manualDraftKey) delete drafts.manual[manualDraftKey];
+  writeDrafts(drafts);
+  manualDraftDirty = false;
+}
+
+function saveAiDraft() {
+  if (!aiDraftDate) return true;
+  const drafts = readDrafts(); drafts.ai = drafts.ai || {};
+  if (els.dayInput.value) drafts.ai[aiDraftDate] = els.dayInput.value; else delete drafts.ai[aiDraftDate];
+  try { writeDrafts(drafts); return true; } catch (error) { showStatus('입력 초안을 저장하지 못했습니다. 내용을 복사해 두세요.', true); return false; }
+}
+
+function saveTemplateDraft() {
+  const drafts = readDrafts();
+  const name = els.templateNameInput.value;
+  const text = els.templateTextInput.value;
+  if (name || text) drafts.template = { name, text }; else delete drafts.template;
+  try { writeDrafts(drafts); } catch (error) { showTemplateStatus('초안을 저장하지 못했습니다. 내용을 복사해 두세요.', true); }
+}
 
 function writeRecord(key, value) {
-  if (value === null) localStorage.removeItem(key);
-  else localStorage.setItem(key, JSON.stringify(value));
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch (error) { setAppStatus('저장 실패 · 저장 공간을 확인하세요.', 'error'); throw error; }
+  setAppStatus('이 기기에 저장됨');
   if (syncClient) syncClient.track(key);
 }
 
@@ -50,8 +112,9 @@ function writeRecords(records) {
     records.forEach(([key, value]) => value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)));
   } catch (error) {
     previous.forEach(([key, value]) => value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value));
-    throw error;
+    setAppStatus('저장 실패 · 변경 전 기록을 유지합니다.', 'error'); throw error;
   }
+  setAppStatus('이 기기에 저장됨');
   if (syncClient) records.forEach(([key]) => syncClient.track(key));
 }
 
@@ -171,7 +234,7 @@ templates 규칙:
 function buildSystemPrompt(dateStr, templates = []) {
   const templatesField = templates.length > 0 ? ',\n  "templates": [string]' : '';
   return `당신은 사용자가 한국어로 자유롭게 적은 하루 이야기를 분석해서, 다이어리 형식의 구조화된 JSON으로 추출하는 도우미입니다.
-기록할 날짜: ${dateStr} (실제 오늘: ${TODAY_KEY})
+기록할 날짜: ${dateStr} (실제 오늘: ${todayDateStr()})
 
 출력 형식 (반드시 이 JSON 객체 하나만 출력. 설명 문장, 코드블록(\`\`\`), 다른 텍스트 절대 금지):
 {
@@ -301,29 +364,51 @@ function minutesFromTime(value) {
 }
 
 function sheetOffset(minutes) {
-  return (minutes - DAY_START_HOUR * 60 + DAY_MINUTES) % DAY_MINUTES;
+  return minutes;
 }
 
-// Durations are clamped to the sheet's end (03:59 next day) so long entries
-// can't run off the page.
-// An entry that starts before the sheet's 04:00 boundary but ends after it on
-// the same calendar day (e.g. sleep 00:30-07:00) is shown from 04:00, since
-// its pre-04:00 part belongs to the previous day's sheet.
 function entrySpan(entry) {
-  const dayStart = DAY_START_HOUR * 60;
-  let start = minutesFromTime(entry.startTime);
-  if (entry.endTime === null) return { startOffset: sheetOffset(start), duration: null };
+  const start = minutesFromTime(entry.startTime);
+  if (!normalizeTime(entry.endTime) || entry.endTime === entry.startTime) return { startOffset: start, duration: null };
   const end = minutesFromTime(entry.endTime);
-  if (start < dayStart && end > dayStart && end > start) start = dayStart;
-  const startOffset = sheetOffset(start);
-  let endOffset = sheetOffset(end);
-  if (endOffset <= startOffset) endOffset += DAY_MINUTES;
-  return { startOffset, duration: Math.min(endOffset, DAY_MINUTES) - startOffset };
+  return { startOffset: start, duration: (end - start + DAY_MINUTES) % DAY_MINUTES };
 }
 
 function entryDurationMinutes(entry) {
-  if (entry.startTime === null) return null;
+  if (!normalizeTime(entry.startTime)) return null;
   return entrySpan(entry).duration;
+}
+
+function intervalForEntry(date, entry) {
+  const duration = entryDurationMinutes(entry);
+  if (duration === null || entry.status === 'missed') return null;
+  const [year, month, day] = date.split('-').map(Number);
+  const start = Date.UTC(year, month - 1, day) / 60000 + minutesFromTime(entry.startTime);
+  return { start, end: start + duration, id: entry.id, title: entry.title, date };
+}
+
+function coveredMinutes(intervals) {
+  const sorted = intervals.filter(Boolean).sort((a, b) => a.start - b.start);
+  let total = 0;
+  let end = -Infinity;
+  sorted.forEach(interval => { total += Math.max(0, interval.end - Math.max(interval.start, end)); end = Math.max(end, interval.end); });
+  return total;
+}
+
+function overlapInfo(date, entries) {
+  const adjacent = [-1, 1].flatMap(offset => {
+    const day = dateFromKey(date); day.setDate(day.getDate() + offset);
+    const key = keyFromDate(day);
+    return loadEntries(key).map(entry => intervalForEntry(key, entry)).filter(Boolean);
+  });
+  const current = entries.map(entry => intervalForEntry(date, entry)).filter(Boolean);
+  const result = new Map();
+  current.forEach(interval => {
+    const others = current.concat(adjacent).filter(other => !(other.date === interval.date && other.id === interval.id)
+      && interval.start < other.end && other.start < interval.end);
+    if (others.length) result.set(interval.id, others);
+  });
+  return result;
 }
 
 function dateFromKey(dateStr) {
@@ -350,15 +435,19 @@ function currentWeekKeys() {
 function summarizeDay(entries) {
   const minutesByCategory = {};
   let totalMinutes = 0;
+  let registeredMinutes = 0;
   entries.forEach((entry) => {
     const duration = entryDurationMinutes(entry);
     if (duration === null) return;
+    registeredMinutes += duration;
+    if (entry.status === 'missed') return;
     totalMinutes += duration;
     minutesByCategory[entry.category] = (minutesByCategory[entry.category] || 0) + duration;
   });
   const todos = entries.filter((entry) => entry.startTime === null);
   return {
     totalMinutes,
+    registeredMinutes,
     minutesByCategory,
     todoTotal: todos.length,
     todoDone: todos.filter((entry) => entry.status === 'done').length
@@ -386,7 +475,7 @@ function renderWeek() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `week-day weekday-${date.getDay()}`;
-    if (dateStr === TODAY_KEY) btn.classList.add('is-today');
+    if (dateStr === todayDateStr()) btn.classList.add('is-today');
     if (dateStr === selectedDate) btn.classList.add('is-selected');
     btn.setAttribute('aria-pressed', String(dateStr === selectedDate));
     btn.addEventListener('click', () => selectDate(dateStr));
@@ -440,18 +529,24 @@ function loadGoals() {
 }
 
 function summarizeWeek(dates = currentWeekKeys()) {
-  const result = { totalMinutes: 0, recordedDays: 0, todoTotal: 0, todoDone: 0, minutesByCategory: {} };
+  const result = { totalMinutes: 0, registeredMinutes: 0, uniqueMinutes: 0, completedMinutes: 0, recordedDays: 0, todoTotal: 0, todoDone: 0, minutesByCategory: {} };
+  const intervals = [];
+  const completed = [];
   dates.forEach(date => {
     const entries = loadEntries(date);
     const day = summarizeDay(entries);
     if (entries.length > 0) result.recordedDays++;
     result.totalMinutes += day.totalMinutes;
+    result.registeredMinutes += day.registeredMinutes;
+    entries.forEach(entry => { const interval = intervalForEntry(date, entry); if (interval) { intervals.push(interval); if (entry.status === 'done') completed.push(interval); } });
     result.todoTotal += day.todoTotal;
     result.todoDone += day.todoDone;
     CATEGORY_KEYS.forEach(key => {
       result.minutesByCategory[key] = (result.minutesByCategory[key] || 0) + (day.minutesByCategory[key] || 0);
     });
   });
+  result.uniqueMinutes = coveredMinutes(intervals);
+  result.completedMinutes = coveredMinutes(completed);
   return result;
 }
 
@@ -488,11 +583,14 @@ function renderWeekStats() {
   els.statsWeekRange.textContent = `${dates[0]} ~ ${dates[6]}`;
   els.statsCards.innerHTML = '';
   const cards = [
-    ['총 기록 시간', formatHours(stats.totalMinutes)],
+    ['합산 기록 시간', formatHours(stats.totalMinutes)],
+    ['중복 제외 시간', formatHours(stats.uniqueMinutes)],
+    ['완료 표시 시간', formatHours(stats.completedMinutes)],
     ['하루 평균', formatHours(Math.round(stats.totalMinutes / 7))],
     ['기록한 날', `${stats.recordedDays} / 7일`],
     ['할 일 완료', stats.todoTotal ? `${Math.round(stats.todoDone / stats.todoTotal * 100)}% (${stats.todoDone}/${stats.todoTotal})` : '할 일 없음']
   ];
+  els.timeSummary.textContent = `전체 등록 ${formatHours(stats.registeredMinutes)} · 겹친 시간 ${formatHours(stats.totalMinutes - stats.uniqueMinutes)}. 못 했어요·종료 미정은 합산에서 제외합니다. 자정 경유 활동은 등록한 날짜에 전체 시간을 집계하며, 완료 표시 시간은 완료한 구간만 중복 없이 계산합니다.`;
   cards.forEach(([label, value]) => {
     const card = document.createElement('div');
     card.className = 'stat-card';
@@ -533,7 +631,7 @@ function renderWeekStats() {
     els.categoryStats.appendChild(row);
   });
   els.goalMessage.textContent = '';
-  syncGoalInput();
+  if (typeof document === 'undefined' || document.activeElement !== els.goalHours) syncGoalInput();
   renderWeeklyReview();
 }
 
@@ -574,6 +672,13 @@ function selectDate(dateStr) {
   if (!isValidDateKey(dateStr)) return;
   if (dateStr === selectedDate) return;
   selectedDate = dateStr;
+  visibleEntryLimit = 50;
+  if (aiDraftDate && els.aiPanel && !els.aiPanel.classList.contains('hidden')) {
+    saveAiDraft();
+    aiDraftDate = dateStr;
+    els.dayInput.value = readDrafts().ai?.[dateStr] || '';
+    updateSubmitEnabled();
+  }
   els.dateText.textContent = formatDateLabel(selectedDate);
   render();
   renderDayMeta();
@@ -663,10 +768,11 @@ async function importBackup(file) {
 function renderTimeline(entries) {
   const container = els.timeline;
   container.innerHTML = '';
+  const overlaps = overlapInfo(selectedDate, entries);
   const timed = entries
     .filter((entry) => entry.startTime !== null)
     .sort((a, b) => entrySpan(a).startOffset - entrySpan(b).startOffset);
-  timed.forEach((entry) => {
+  timed.slice(0, visibleEntryLimit).forEach((entry) => {
       const row = document.createElement('div');
       row.className = 'activity-row';
       const clock = document.createElement('div');
@@ -674,7 +780,7 @@ function renderTimeline(entries) {
       const start = document.createElement('strong');
       start.textContent = entry.startTime;
       const end = document.createElement('span');
-      end.textContent = entry.endTime ? `~ ${entry.endTime}` : '종료 미정';
+      end.textContent = entry.endTime ? `${entry.endTime < entry.startTime ? '다음 날 ' : '~ '}${entry.endTime}` : '종료 미정';
       clock.appendChild(start);
       clock.appendChild(end);
       const block = document.createElement('div');
@@ -693,6 +799,7 @@ function renderTimeline(entries) {
       detail.className = 'activity-detail';
       const duration = entryDurationMinutes(entry);
       detail.textContent = `${CATEGORY_LABELS[entry.category] || '기타'}${duration === null ? ' · 종료 시각 미지정' : ` · ${formatHours(duration)}`}`;
+      if (entry.endTime === entry.startTime) detail.textContent = `${CATEGORY_LABELS[entry.category] || '기타'} · 종료 시각 확인 필요`;
       body.appendChild(title);
       body.appendChild(detail);
       content.appendChild(icon);
@@ -721,17 +828,31 @@ function renderTimeline(entries) {
       footer.appendChild(edit);
       footer.appendChild(del);
       block.appendChild(content);
+      if (overlaps.has(entry.id)) {
+        const warning = document.createElement('p'); warning.className = 'overlap-note';
+        warning.textContent = `시간 겹침 · ${overlaps.get(entry.id).length}개 활동`;
+        warning.title = overlaps.get(entry.id).map(other => `${other.date} ${other.title}`).join(', ');
+        block.appendChild(warning);
+      }
       block.appendChild(footer);
       row.appendChild(clock);
       row.appendChild(block);
       container.appendChild(row);
     });
+  if (timed.length > visibleEntryLimit) container.appendChild(moreEntriesButton(timed.length));
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'open-slot';
   add.textContent = timed.length ? '＋  다음 이야기를 기록해 보세요' : '＋  오늘의 첫 기록을 남겨보세요';
   add.addEventListener('click', () => openEntryEditor());
   container.appendChild(add);
+}
+
+function moreEntriesButton(count) {
+  const button = document.createElement('button'); button.type = 'button'; button.className = 'load-more';
+  button.textContent = `더 보기 · ${visibleEntryLimit}/${count}개 표시 중`;
+  button.addEventListener('click', () => { visibleEntryLimit += 50; render(); });
+  return button;
 }
 
 function setAppView(view) {
@@ -857,7 +978,7 @@ function renderTodos(entries) {
   const untimed = entries.filter((entry) => entry.startTime === null);
   els.todoEmptyHint.classList.toggle('hidden', untimed.length > 0);
 
-  untimed.forEach((entry) => {
+  untimed.slice(0, visibleEntryLimit).forEach((entry) => {
     const li = document.createElement('li');
     li.className = 'todo-item';
     if (entry.status === 'missed') li.classList.add('is-missed');
@@ -898,6 +1019,9 @@ function renderTodos(entries) {
     li.appendChild(del);
     list.appendChild(li);
   });
+  if (untimed.length > visibleEntryLimit) {
+    const row = document.createElement('li'); row.className = 'load-more-item'; row.appendChild(moreEntriesButton(untimed.length)); list.appendChild(row);
+  }
 }
 
 function renderDayMeta() {
@@ -1008,7 +1132,7 @@ async function handleSubmit() {
   }
   if (!text) return;
 
-  const targetDate = selectedDate;
+  const targetDate = aiDraftDate || selectedDate;
   setSubmitting(true);
   hideStatus();
 
@@ -1029,7 +1153,9 @@ async function handleSubmit() {
         render();
       }
       const reflectionCount = mergeReflection(reflection, targetDate);
-      if (els.dayInput.value.trim() === text) {
+      const drafts = readDrafts();
+      if (drafts.ai && drafts.ai[targetDate]?.trim() === text) { delete drafts.ai[targetDate]; writeDrafts(drafts); }
+      if ((!aiDraftDate || aiDraftDate === targetDate) && els.dayInput.value.trim() === text) {
         els.dayInput.value = '';
         closeAiPanel();
       }
@@ -1178,9 +1304,12 @@ function readTemplateName() {
   return name;
 }
 
-function finishTemplateSave(name, count, replaced) {
-  els.templateNameInput.value = '';
-  els.templateTextInput.value = '';
+function finishTemplateSave(name, count, replaced, submittedText = null) {
+  if (els.templateNameInput.value.trim() === name && (submittedText === null || els.templateTextInput.value.trim() === submittedText)) {
+    els.templateNameInput.value = '';
+    els.templateTextInput.value = '';
+    saveTemplateDraft();
+  }
   showTemplateStatus(`"${name}" 템플릿을 ${replaced ? '덮어썼어요' : '저장했어요'} (활동 ${count}개).`, false);
 }
 
@@ -1223,7 +1352,7 @@ async function handleTemplateAI() {
       showTemplateStatus('AI가 활동을 추출하지 못했습니다. 조금 더 구체적으로 적어보세요.', true);
       return;
     }
-    finishTemplateSave(name, entries.length, upsertTemplate(name, entries));
+    finishTemplateSave(name, entries.length, upsertTemplate(name, entries), text);
   } catch (err) {
     showTemplateStatus(err.message || '알 수 없는 오류가 발생했습니다.', true);
   } finally {
@@ -1245,6 +1374,9 @@ function closeTemplatesModal() {
 }
 
 function openAiPanel() {
+  const previousDraftDate = aiDraftDate;
+  aiDraftDate = selectedDate;
+  els.dayInput.value = readDrafts().ai?.[selectedDate] ?? (previousDraftDate === selectedDate ? els.dayInput.value : '');
   els.aiPanel.classList.remove('hidden');
   els.aiFab.classList.add('open');
   els.aiFab.setAttribute('aria-expanded', 'true');
@@ -1252,9 +1384,11 @@ function openAiPanel() {
     showStatus('API 키가 없습니다. .env에 OPENROUTER_API_KEY를 넣고 Open_App.bat으로 열거나, ⚙️ 설정에서 입력하세요.', true);
   }
   els.dayInput.focus();
+  updateSubmitEnabled();
 }
 
 function closeAiPanel() {
+  saveAiDraft();
   els.aiPanel.classList.add('hidden');
   els.aiFab.classList.remove('open');
   els.aiFab.setAttribute('aria-expanded', 'false');
@@ -1350,8 +1484,11 @@ function commitEntry(input, source = null) {
 
 function openEntryEditor(id = null, date = selectedDate) {
   const entry = id ? loadEntries(date).find(item => item.id === id) : null;
-  if (id && !entry) return showToast('삭제된 기록입니다.');
-  editorSource = entry ? { id, date, snapshot: JSON.stringify(entry) } : null;
+  manualDraftKey = `${date}/${id || 'new'}`;
+  const draft = readDrafts().manual?.[manualDraftKey];
+  if (id && !entry && !draft) { manualDraftKey = null; return showToast('삭제된 기록입니다.'); }
+  editorSource = entry ? draft?.source || { id, date, snapshot: JSON.stringify(entry) } : null;
+  manualDraftDirty = Boolean(draft);
   els.entryEditorTitle.textContent = entry ? '기록 수정' : '직접 기록';
   els.entryTitleInput.value = entry ? entry.title : '';
   els.entryDateInput.value = date;
@@ -1359,6 +1496,16 @@ function openEntryEditor(id = null, date = selectedDate) {
   els.entryStartInput.value = entry ? entry.startTime || '' : '';
   els.entryEndInput.value = entry ? entry.endTime || '' : '';
   els.entryStatusInput.value = entry ? entry.status || '' : '';
+  if (draft && draft.values) {
+    const values = draft.values;
+    els.entryTitleInput.value = values.title || '';
+    els.entryDateInput.value = values.date || date;
+    els.entryCategoryInput.value = CATEGORY_KEYS.includes(values.category) ? values.category : 'study';
+    els.entryStartInput.value = values.startTime || '';
+    els.entryEndInput.value = values.endTime || '';
+    els.entryStatusInput.value = values.status || '';
+  }
+  els.entryDraftStatus.textContent = draft ? (!entry && id ? '원본이 삭제되어 초안을 새 기록으로 복원했어요.' : '이 기기에 보관한 초안을 복원했어요.') : '닫거나 새로고침해도 작성 중인 내용을 보관합니다.';
   els.entryError.textContent = '';
   els.toast.classList.add('hidden');
   els.recordActions.classList.add('hidden');
@@ -1367,9 +1514,12 @@ function openEntryEditor(id = null, date = selectedDate) {
 }
 
 function closeEntryEditor() {
+  if (!saveManualDraft()) return;
   els.entryOverlay.classList.add('hidden');
   els.aiFab.setAttribute('aria-expanded', 'false');
   editorSource = null;
+  manualDraftKey = null;
+  manualDraftDirty = false;
 }
 
 function handleEntrySave(event) {
@@ -1378,7 +1528,7 @@ function handleEntrySave(event) {
     const date = els.entryDateInput.value;
     commitEntry({ title: els.entryTitleInput.value, date, category: els.entryCategoryInput.value,
       startTime: els.entryStartInput.value, endTime: els.entryEndInput.value, status: els.entryStatusInput.value }, editorSource);
-    closeEntryEditor();
+    clearManualDraft(); closeEntryEditor();
     setAppView('daily');
     selectDate(date);
     render();
@@ -1471,9 +1621,14 @@ function initializeSync() {
   }
   syncClient = new window.DailySync({ storage: localStorage, isRecordKey: isBackupKey,
     fetchImpl: (...args) => fetch(...args),
-    onRemote: () => { render(); renderDayMeta(); renderTemplates(); },
+    onRemote: () => {
+      render();
+      if (document.activeElement !== els.mottoInput && document.activeElement !== els.notesInput) renderDayMeta();
+      renderTemplates();
+    },
     onStatus: status => {
       els.syncStatus.textContent = status.message;
+      setAppStatus(status.message, status.state);
       els.syncAccount.textContent = status.user ? `연결 계정: ${status.user.displayName}` : '';
       els.syncConflicts.classList.toggle('hidden', status.state !== 'conflict');
       els.syncNowBtn.disabled = status.state === 'syncing';
@@ -1496,6 +1651,7 @@ function initializeSync() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   window.addEventListener('online', () => syncClient.sync());
+  window.addEventListener('offline', () => setAppStatus('오프라인 · 변경은 이 기기에 보관됩니다.', 'offline'));
   window.addEventListener('storage', event => { if (event.key && isBackupKey(event.key)) syncClient.sync(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncClient.sync(); });
   setInterval(() => { if (document.visibilityState === 'visible') syncClient.sync(); }, 15000);
@@ -1503,6 +1659,21 @@ function initializeSync() {
 }
 
 function bindEvents() {
+  ['entry-title-input', 'entry-date-input', 'entry-category-input', 'entry-start-input', 'entry-end-input', 'entry-status-input'].forEach(id => {
+    document.getElementById(id).addEventListener('input', () => { manualDraftDirty = true; saveManualDraft(); });
+  });
+  els.discardDraftBtn.addEventListener('click', () => {
+    if (!confirm('이 기기에 보관한 작성 초안을 비울까요? 저장된 활동은 유지됩니다.')) return;
+    const source = editorSource;
+    clearManualDraft(); openEntryEditor(source?.id || null, source?.date || selectedDate);
+  });
+  els.dayInput.addEventListener('input', saveAiDraft);
+  els.templateNameInput.addEventListener('input', saveTemplateDraft);
+  els.templateTextInput.addEventListener('input', saveTemplateDraft);
+  if (window.addEventListener) {
+    window.addEventListener('beforeunload', () => { saveManualDraft(); saveAiDraft(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { saveManualDraft(); saveAiDraft(); } });
+  }
   els.entryForm.addEventListener('submit', handleEntrySave);
   els.entryCloseBtn.addEventListener('click', closeEntryEditor);
   els.undoBtn.addEventListener('click', undoDelete);
@@ -1559,6 +1730,7 @@ function bindEvents() {
 
 function cacheEls() {
   [
+    'app-status', 'time-summary', 'entry-draft-status', 'discard-draft-btn', 'pwa-status', 'install-app-btn', 'update-app-btn',
     'entry-overlay', 'entry-form', 'entry-editor-title', 'entry-close-btn', 'entry-title-input', 'entry-date-input',
     'entry-category-input', 'entry-start-input', 'entry-end-input', 'entry-status-input', 'entry-error',
     'undo-banner', 'undo-message', 'undo-btn', 'record-actions', 'manual-entry-btn', 'ai-entry-btn',
@@ -1598,7 +1770,11 @@ function init() {
   renderDayMeta();
   renderTemplates();
   updateSubmitEnabled();
+  const draft = readDrafts().template;
+  if (draft) { els.templateNameInput.value = draft.name || ''; els.templateTextInput.value = draft.text || ''; }
+  setAppStatus('이 기기에 저장됨');
   initializeSync();
+  if (window.DailyPWA) window.DailyPWA.initialize({ status: els.pwaStatus, install: els.installAppBtn, update: els.updateAppBtn, saveDrafts: () => saveManualDraft() && saveAiDraft() });
 }
 
 init();

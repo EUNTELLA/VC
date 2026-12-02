@@ -5,8 +5,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-function createApp() {
-  const storage = new Map();
+function createApp(initial = []) {
+  const storage = new Map(initial);
   const context = vm.createContext({
     window: { APP_CONFIG: { apiKey: 'test-key' } },
     localStorage: {
@@ -22,8 +22,17 @@ function createApp() {
   const source = fs.readFileSync(path.join(__dirname, 'script.js'), 'utf8');
   vm.runInContext(source.replace(/init\(\);\s*$/, ''), context);
   vm.runInContext(`
-    const fakeElement = () => ({ value: '', classList: { add() {}, remove() {}, toggle() {} } });
-    ['dayInput', 'submitBtn', 'statusMessage', 'toast'].forEach(key => els[key] = fakeElement());
+    const fakeElement = () => {
+      const classes = new Set(['hidden']);
+      return {value: '', focus(){}, setAttribute(){}, classList: {
+        add: (...values) => values.forEach(value => classes.add(value)),
+        remove: (...values) => values.forEach(value => classes.delete(value)),
+        contains: value => classes.has(value), toggle: (value, enabled) => enabled ? classes.add(value) : classes.delete(value)
+      }};
+    };
+    ['dayInput', 'submitBtn', 'statusMessage', 'toast', 'aiPanel', 'aiFab', 'dateText',
+     'entryEditorTitle', 'entryTitleInput', 'entryDateInput', 'entryCategoryInput', 'entryStartInput', 'entryEndInput',
+     'entryStatusInput', 'entryError', 'entryDraftStatus', 'entryOverlay', 'recordActions'].forEach(key => els[key] = fakeElement());
     render = () => {};
     renderDayMeta = () => {};
     renderTemplates = () => {};
@@ -251,4 +260,55 @@ test('weekly review compares the preceding week and each weeks own goals', () =>
   assert.equal(app.run('weeklyReview().delta'), 60);
   assert.equal(app.run('weeklyReview().goals.currentDone'), 1);
   assert.equal(app.run('weeklyReview().goals.previousDone'), 0);
+});
+
+test('midnight durations are complete and equal times remain unknown', () => {
+  const app = createApp();
+  assert.equal(app.run("entryDurationMinutes({startTime:'00:30',endTime:'07:00'})"), 390);
+  assert.equal(app.run("entryDurationMinutes({startTime:'23:00',endTime:'07:00'})"), 480);
+  assert.equal(app.run("entryDurationMinutes({startTime:'01:00',endTime:'03:00'})"), 120);
+  assert.equal(app.run("entryDurationMinutes({startTime:'09:00',endTime:'09:00'})"), null);
+  assert.equal(app.run("entryDurationMinutes({startTime:'09:00',endTime:null})"), null);
+});
+
+test('statistics separate registered, overlapping and completed time', () => {
+  const app = createApp();
+  app.run(`saveEntries('2026-12-01', normalizeEntries([
+    {title:'A',category:'study',startTime:'09:00',endTime:'11:00',status:'done'},
+    {title:'B',category:'work',startTime:'10:00',endTime:'12:00'},
+    {title:'C',category:'exercise',startTime:'10:30',endTime:'11:30',status:'done'},
+    {title:'Missed',category:'work',startTime:'13:00',endTime:'14:00',status:'missed'}
+  ]))`);
+  assert.equal(app.run('summarizeWeek().registeredMinutes'), 360);
+  assert.equal(app.run('summarizeWeek().totalMinutes'), 300);
+  assert.equal(app.run('summarizeWeek().uniqueMinutes'), 180);
+  assert.equal(app.run('summarizeWeek().completedMinutes'), 150);
+});
+
+test('overlaps include neighboring dates and exclude touching endpoints', () => {
+  const app = createApp();
+  app.run(`saveEntries('2026-11-30', normalizeEntries([{title:'Night',startTime:'23:00',endTime:'01:00'}]));
+    const early = normalizeEntries([{title:'Early',startTime:'00:30',endTime:'02:00'}, {title:'Next',startTime:'02:00',endTime:'03:00'}]);`);
+  assert.equal(app.run("overlapInfo('2026-12-01',early).get(early[0].id)[0].title"), 'Night');
+  assert.equal(app.run("overlapInfo('2026-12-01',early).has(early[1].id)"), false);
+});
+
+test('manual drafts survive reopening and a fresh application instance', () => {
+  const app = createApp();
+  app.run("openEntryEditor(); els.entryTitleInput.value='Unfinished draft'; manualDraftDirty=true; saveManualDraft(); closeEntryEditor()");
+  const fresh = createApp(app.storage);
+  fresh.run('openEntryEditor()');
+  assert.equal(fresh.run('els.entryTitleInput.value'), 'Unfinished draft');
+  assert.equal(fresh.run('isBackupKey(DRAFTS_KEY)'), false);
+  fresh.run('clearManualDraft(); closeEntryEditor(); openEntryEditor()');
+  assert.equal(fresh.run('els.entryTitleInput.value'), '');
+});
+
+test('AI drafts stay with their date when changing days', () => {
+  const app = createApp();
+  app.run("openAiPanel(); els.dayInput.value='Day one'; saveAiDraft(); selectDate('2026-12-02')");
+  assert.equal(app.run('els.dayInput.value'), '');
+  app.run("els.dayInput.value='Day two'; saveAiDraft(); selectDate('2026-12-01')");
+  assert.equal(app.run('els.dayInput.value'), 'Day one');
+  assert.equal(app.run("readDrafts().ai['2026-12-02']"), 'Day two');
 });

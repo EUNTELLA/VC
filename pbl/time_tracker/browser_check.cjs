@@ -1,0 +1,160 @@
+// Created: 2026-12-02 22:11:09
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { startPreview } = require('./preview_server.cjs');
+const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+const sockets = [];
+
+async function connect(url) {
+  const socket = new WebSocket(url); sockets.push(socket);
+  await new Promise((resolve, reject) => { socket.addEventListener('open', resolve, { once: true }); socket.addEventListener('error', reject, { once: true }); });
+  let nextId = 0; const pending = new Map();
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data); const waiter = pending.get(message.id);
+    if (waiter) { clearTimeout(waiter.timer); pending.delete(message.id); message.error ? waiter.reject(new Error(JSON.stringify(message.error))) : waiter.resolve(message.result); }
+  });
+  socket.addEventListener('close', () => { for (const waiter of pending.values()) { clearTimeout(waiter.timer); waiter.reject(new Error('Browser closed')); } pending.clear(); });
+  return (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Browser command timed out: ${method}`)); }, 20000);
+    pending.set(id, { resolve, reject, timer }); socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function until(device, expression) {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    try { if (await device.evaluate(expression)) return; } catch (error) {}
+    await pause(100);
+  }
+  throw new Error(`Browser assertion timed out: ${expression}`);
+}
+
+async function input(device, id, value) {
+  await device.evaluate(`(() => { const element = document.getElementById(${JSON.stringify(id)}); element.value = ${JSON.stringify(value)}; element.dispatchEvent(new Event('input', {bubbles:true})); })()`);
+}
+
+async function run() {
+  const executable = [process.env.DAILY_BROWSER, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium', '/usr/bin/google-chrome']
+    .find(candidate => candidate && fs.existsSync(candidate));
+  if (!executable) throw new Error('Set DAILY_BROWSER to a Chromium browser executable.');
+  const root = path.resolve(__dirname, '../../sites/.daily-preview'); fs.mkdirSync(root, { recursive: true });
+  const artifacts = fs.mkdtempSync(path.join(root, 'stability-'));
+  const profile = path.join(artifacts, 'profile');
+  const preview = await startPreview();
+  const processHandle = spawn(executable, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--disable-background-timer-throttling', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
+  let browser;
+  try {
+    const portFile = path.join(profile, 'DevToolsActivePort');
+    for (let attempt = 0; attempt < 80 && !fs.existsSync(portFile); attempt++) await pause(100);
+    if (!fs.existsSync(portFile)) throw new Error('Headless browser did not start.');
+    const port = fs.readFileSync(portFile, 'utf8').split('\n')[0];
+    const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+    browser = await connect(version.webSocketDebuggerUrl);
+    async function device(width) {
+      const context = await browser('Target.createBrowserContext');
+      const target = await browser('Target.createTarget', { url: 'about:blank', browserContextId: context.browserContextId });
+      const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const send = await connect(pages.find(page => page.id === target.targetId).webSocketDebuggerUrl);
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 940, deviceScaleFactor: 1, mobile: true });
+      await send('Network.enable');
+      const evaluate = async expression => {
+        const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+        if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+        return result.result.value;
+      };
+      await send('Page.navigate', { url: preview.origin });
+      return { send, evaluate };
+    }
+    const a = await device(430);
+    await until(a, 'typeof syncClient !== "undefined" && syncClient && syncClient.state.owner && !syncClient.running');
+    await a.evaluate('document.getElementById("ai-fab").click(); document.getElementById("manual-entry-btn").click()');
+    await input(a, 'entry-title-input', '새로고침 뒤에도 이어 쓰는 초안');
+    await a.evaluate('document.getElementById("entry-close-btn").click()');
+    await a.send('Page.reload');
+    await until(a, 'typeof syncClient !== "undefined" && syncClient && !syncClient.running');
+    await a.evaluate('document.getElementById("ai-fab").click(); document.getElementById("manual-entry-btn").click()');
+    assert.equal(await a.evaluate('document.getElementById("entry-title-input").value'), '새로고침 뒤에도 이어 쓰는 초안');
+    await input(a, 'entry-title-input', '자정 경유 기록');
+    await input(a, 'entry-start-input', '23:00'); await input(a, 'entry-end-input', '07:00');
+    await a.evaluate('document.getElementById("entry-form").requestSubmit()');
+    await until(a, 'document.querySelectorAll(".activity-card").length === 1');
+    assert.match(await a.evaluate('document.querySelector(".activity-detail").textContent'), /8시간/);
+    assert.match(await a.evaluate('document.querySelector(".activity-clock").textContent'), /다음 날/);
+    await a.evaluate('syncClient.sync()'); await until(a, '!syncClient.running && syncClient.pending.size === 0');
+    await until(a, 'navigator.serviceWorker.controller !== null');
+
+    const b = await device(360);
+    await until(b, 'typeof syncClient !== "undefined" && syncClient && !syncClient.running && document.querySelectorAll(".activity-card").length === 1');
+    await a.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    await a.send('Page.reload');
+    await until(a, 'typeof syncClient !== "undefined" && syncClient && document.querySelectorAll(".activity-card").length === 1');
+    await a.evaluate('document.getElementById("nav-daily").click(); document.querySelector(".activity-edit").click()');
+    await input(a, 'entry-title-input', '기기 A 오프라인 수정');
+    await a.evaluate('document.getElementById("entry-form").requestSubmit()');
+    await b.evaluate('document.getElementById("nav-daily").click(); document.querySelector(".activity-edit").click()');
+    await input(b, 'entry-title-input', '기기 B 수정');
+    await b.evaluate('document.getElementById("entry-form").requestSubmit(); syncClient.sync()');
+    await until(b, '!syncClient.running && syncClient.pending.size === 0');
+    await a.send('Page.reload');
+    await until(a, 'typeof syncClient !== "undefined" && syncClient && document.querySelector(".activity-title")?.textContent === "기기 A 오프라인 수정"');
+    await a.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await a.evaluate('syncClient.sync()'); await until(a, '!syncClient.running && syncClient.conflicts.size > 0');
+    await a.evaluate('document.getElementById("nav-menu").click()');
+    let shot = await a.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(artifacts, 'sync-conflict.png'), Buffer.from(shot.data, 'base64'));
+    await a.evaluate('window.confirm = () => true; document.getElementById("nav-menu").click(); document.getElementById("sync-use-local-btn").click()');
+    await until(a, '!syncClient.running && syncClient.pending.size === 0 && syncClient.conflicts.size === 0');
+    await b.evaluate('syncClient.sync()'); await until(b, '!syncClient.running');
+    assert.equal(await b.evaluate('document.querySelector(".activity-title").textContent'), '기기 A 오프라인 수정');
+    assert.equal(await a.evaluate('Boolean(localStorage.getItem("pbl_timetracker_sync_recovery"))'), true);
+
+    await a.evaluate('document.getElementById("nav-daily").click(); document.querySelector(".activity-delete").click(); document.getElementById("undo-btn").click()');
+    assert.equal(await a.evaluate('document.querySelectorAll(".activity-card").length'), 1);
+    await a.evaluate('document.querySelector(".activity-edit").click()');
+    await input(a, 'entry-title-input', '업데이트에도 보관되는 작성 초안');
+    shot = await a.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(artifacts, 'mobile-editor.png'), Buffer.from(shot.data, 'base64'));
+    await a.evaluate('document.getElementById("entry-close-btn").click(); document.getElementById("nav-menu").click()');
+    preview.bumpWorker();
+    await a.evaluate('navigator.serviceWorker.getRegistration().then(registration => registration.update())');
+    await until(a, '!document.getElementById("update-app-btn").classList.contains("hidden")');
+    shot = await a.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(artifacts, 'pwa-update.png'), Buffer.from(shot.data, 'base64'));
+    await a.evaluate('window.__beforeUpdateMarker = true; document.getElementById("update-app-btn").click()');
+    await until(a, 'typeof window.__beforeUpdateMarker === "undefined" && typeof syncClient !== "undefined" && syncClient && document.getElementById("entry-overlay").classList.contains("hidden")');
+    await a.evaluate('document.getElementById("nav-daily").click(); document.querySelector(".activity-edit").click()');
+    assert.equal(await a.evaluate('document.getElementById("entry-title-input").value'), '업데이트에도 보관되는 작성 초안');
+    await a.evaluate('document.getElementById("entry-close-btn").click(); document.getElementById("search-open-btn").click()');
+    await input(a, 'search-query', '오프라인'); await a.evaluate('document.getElementById("search-form").requestSubmit()');
+    assert.equal(await a.evaluate('document.querySelectorAll(".search-result").length'), 1);
+    await a.evaluate('document.getElementById("search-close-btn").click(); document.getElementById("nav-stats").click()');
+    assert.equal(await a.evaluate('document.querySelectorAll(".stat-card").length'), 6);
+    const manifest = await a.send('Page.getAppManifest'); assert.equal(manifest.errors.length, 0);
+    const cached = await a.evaluate('caches.keys().then(async names => (await Promise.all(names.map(async name => (await (await caches.open(name)).keys()).map(request => new URL(request.url).pathname)))).flat())');
+    assert.equal(cached.some(key => key.startsWith('/api/')), false);
+
+    await b.evaluate(`writeRecord(entriesStorageKey(selectedDate), Array.from({length:120}, (_,index) => ({id:'stress-'+index,title:'긴 활동 제목과 모바일 줄바꿈 검증 '.repeat(4),category:'study',startTime:null,endTime:null,status:null,createdAt:new Date().toISOString()}))); render()`);
+    assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+    assert.equal(await b.evaluate('document.querySelectorAll(".todo-item").length'), 50);
+    await b.evaluate('document.querySelector(".load-more-item button").click()');
+    assert.equal(await b.evaluate('document.querySelectorAll(".todo-item").length'), 100);
+    await b.evaluate('document.querySelector(".load-more-item button").click()');
+    assert.equal(await b.evaluate('document.querySelectorAll(".todo-item").length'), 120);
+    for (const [name, page] of [['mobile-stats', a], ['mobile-many-records', b]]) {
+      const shot = await page.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(artifacts, `${name}.png`), Buffer.from(shot.data, 'base64'));
+    }
+    for (const width of [320, 768, 1280]) {
+      await b.send('Emulation.setDeviceMetricsOverride', { width, height: 940, deviceScaleFactor: 1, mobile: true });
+      assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+    }
+    const report = { passed: true, browser: version.Browser, identity: 'synthetic local account', physicalDevicesTested: false,
+      scenarios: ['draft after reload', 'midnight full duration', 'two device sync', 'offline reload and edit', 'simultaneous conflict choice and recovery', 'delete undo', 'update preserves draft', 'search', 'manifest and API cache exclusion', '120 long-title records with pagination at 320/360/430/768/1280px'], artifacts };
+    fs.writeFileSync(path.join(artifacts, 'report.json'), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report));
+  } finally {
+    if (browser) await browser('Browser.close').catch(() => {});
+    sockets.forEach(socket => socket.close()); processHandle.kill(); await preview.close();
+  }
+}
+run().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -24,10 +24,17 @@
       this.storage.setItem(STATE_KEY, JSON.stringify(this.state));
     }
 
+    emit(status) {
+      this.onStatus({ pendingCount: this.pending.size, user: this.user, ...status });
+    }
+
     track(key) {
       if (!this.isRecordKey(key)) return;
       this.pending.add(key);
-      try { this.persist(); } catch (error) { this.onStatus({ state: 'error', message: '동기화 상태를 저장하지 못했습니다. 기록을 백업하세요.' }); }
+      try {
+        this.persist();
+        this.emit({ state: 'queued', message: `이 기기에 저장됨 · ${this.pending.size}개 변경 동기화 대기` });
+      } catch (error) { this.emit({ state: 'error', message: '동기화 상태를 저장하지 못했습니다. 기록을 백업하세요.' }); }
       if (!this.timer) this.timer = this.schedule(() => { this.timer = null; this.sync(); }, 1000);
     }
 
@@ -36,7 +43,8 @@
       const timeout = setTimeout(() => controller.abort(), 20000);
       try {
         const response = await this.fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options, signal: controller.signal });
-        if (!response.ok) throw new Error(response.status === 401 ? '같은 ChatGPT 계정으로 로그인한 뒤 다시 시도하세요.' : `동기화 연결 오류 (${response.status}). 이 기기의 변경은 보관됩니다.`);
+        if (response.redirected || response.status === 401 || (response.ok && !response.headers.get('content-type')?.includes('application/json'))) throw new Error('같은 ChatGPT 계정으로 로그인한 뒤 다시 시도하세요.');
+        if (!response.ok) throw new Error(`동기화 연결 오류 (${response.status}). 이 기기의 변경은 보관됩니다.`);
         return await response.json();
       } catch (error) {
         if (error.name === 'AbortError' || error instanceof TypeError) throw new Error('동기화 연결을 확인하세요. 이 기기의 변경은 보관됩니다.');
@@ -87,7 +95,7 @@
     async sync() {
       if (this.running) { this.again = true; return; }
       this.running = true;
-      this.onStatus({ state: 'syncing', message: '기록을 동기화하고 있어요.' });
+      this.emit({ state: 'syncing', message: '기록을 동기화하고 있어요.' });
       try {
         const user = await this.request('/api/me');
         this.user = user;
@@ -110,12 +118,12 @@
           for (const conflict of result.conflicts) this.conflicts.set(conflict.key, conflict);
           this.persist();
         }
-        this.onStatus(this.conflicts.size
+        this.emit(this.conflicts.size
           ? { state: 'conflict', message: `${this.conflicts.size}개 기록이 다른 기기와 겹쳐요. 유지할 내용을 선택하세요.`, conflicts: this.conflicts.size, user }
           : { state: 'ready', message: this.pending.size ? '새 변경을 이어서 동기화합니다.' : '동기화 완료 · 다른 기기에서도 같은 계정으로 접속하세요.', user });
         if (this.pending.size > this.conflicts.size) this.again = true;
       } catch (error) {
-        this.onStatus({ state: 'error', message: error.message || '연결을 확인하세요. 이 기기의 변경은 보관됩니다.', user: this.user });
+        this.emit({ state: 'error', message: error.message || '연결을 확인하세요. 이 기기의 변경은 보관됩니다.', user: this.user });
       } finally {
         this.running = false;
         if (this.again) { this.again = false; this.schedule(() => this.sync(), 1000); }

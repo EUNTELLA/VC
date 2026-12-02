@@ -7,6 +7,17 @@
 전체 요구사항/아키텍처 결정은 `PRD.md` 참고.
 
 ## Progress
+- [x] Portable presentation: 12 buildless HTML slides, isolated offline demo with explicit mock AI,
+      speaker notes, 12-page PDF and ZIP. Tested from a new Unicode/space extraction path offline.
+      `presentation/build_pack.cjs` builds it; `prepare_site.cjs --presentation` adds `/presentation/`
+      and ZIP downloads to the existing private Worker. Demo keys are separate from app keys.
+- [x] Stability pass: full midnight durations with registration-date ownership, neighboring-day
+      overlap badges, separate sum/union/completed time; missed/unknown times do not contribute.
+- [x] Device-only manual/AI/template drafts, update-safe PWA shell and install assets,
+      shared save/sync state, 50-row pagination and mobile input sizing.
+- [x] Added `pwa.test.cjs`, reproducible `browser_check.cjs` and loopback-only `preview_server.cjs`.
+      Browser check uses two isolated contexts, synthetic identity and an in-memory SQLite DB.
+      No real physical-device or production visitor sign-in test is claimed.
 - [x] Manual entry/edit/date moves, 10-second deletion undo, title/category/date search,
       previous-week review with goal rates; authenticated D1 synchronization with offline queue,
       conditional revisions and recoverable conflict choices. API settings remain device-local.
@@ -62,9 +73,9 @@ LLM 호출만 예외적으로 외부 API(OpenRouter)를 브라우저에서 직�
     파싱(코드펜스 제거 → `JSON.parse` → 실패 시 `{...}` 정규식 추출),
     `category`/`startTime`/`endTime` 검증 및 정규화.
   - `renderTimeline`/`renderTodos`/`render` — `startTime`이 `null`인
-    항목은 타임라인이 아니라 할 일 목록으로 분기. `sheetOffset`이 시각을
-    04:00 기준 분으로 바꾸고, `entrySpan`/`entryDurationMinutes`가 카드 정렬과
-    기록 시간 계산에 사용된다. `setAppView`는 하단 메뉴를 전환한다.
+    항목은 할 일 목록으로 분기. `entrySpan`/`entryDurationMinutes`가 00시 기준 카드 정렬과
+    전체 지속 시간을 계산한다. 날짜는 등록일을 유지한다. `coveredMinutes`는 중복 구간을
+    한 번만 계산하며 `overlapInfo`는 인접 날짜까지 확인한다. `setAppView`는 메뉴를 전환한다.
   - `renderWeek`/`summarizeDay`/`selectDate` — 이번 주 일~토 스트립.
     모든 읽기/쓰기는 `selectedDate`(기본값 `TODAY_KEY`) 기준이다.
   - `normalizeReflection`/`mergeReflection`, `loadDayMeta`/`saveDayMeta`
@@ -105,8 +116,7 @@ LLM 호출만 예외적으로 외부 API(OpenRouter)를 브라우저에서 직�
   (`PRD.md` "아키텍처 결정" 참고). 공유 PC나 여러 사람이 쓰는 배포 환경에는
   부적합하다.
 - 같은 날 여러 번 제출하면 기존 기록을 덮어쓰지 않고 새 항목을 추가한다.
-  잘못 추출된 항목을 고치는 UI는 없고, 삭제 후 다시 그 활동만 입력해
-  재생성하는 방식으로 대체한다(`PRD.md`의 범위 밖 항목 참고).
-- 종료 시각이 끝 시각보다 이르거나 같으면(자정을 넘기는 경우) 다음날로
-  24시간을 더해 best-effort로 길이를 계산한다 — 여러 날에 걸친 일정이나
-  겹치는 시간대를 깔끔히 정리해 주지는 않는다.
+  잘못 추출된 항목은 직접 수정 폼에서 고친다.
+- 종료 시각이 시작보다 이르면 다음 날로 계산한다. 같은 시각은 종료 확인이 필요하며,
+  시각만으로 여러 날 일정을 표현하지 않는다. 못 함은 합산에서 제외하고 중복·완료 구간을 구분한다.
+- PWA는 화면 자산만 캐시한다. 로그인·API·외부 요청을 캐시하지 않으며 새 버전은 사용자가 적용한다.

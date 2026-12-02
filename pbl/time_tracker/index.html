@@ -7,10 +7,16 @@
   <title>AI 타임트래커</title>
   <meta name="description" content="하루 이야기를 시간 기록으로. AI 다이어리, 주간 기록과 나만의 루틴을 한곳에서 관리하세요.">
   <meta name="theme-color" content="#f5f3ec">
+  <meta name="daily-app" content="shell-v1">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="app" id="app-root" data-view="home">
+    <p id="app-status" class="app-status" role="status" aria-live="polite">기록을 불러오는 중…</p>
     <section class="home-view" aria-label="홈 대시보드">
       <div class="home-top"><span class="little-note">Small steps<br>Big results ↗</span><button id="home-settings-btn" class="home-profile" type="button" aria-label="설정 열기">D<span></span></button></div>
       <div class="home-greeting"><p id="home-greeting">오늘도 반가워요,</p><h2>나만의 속도로.</h2><p>좋아하는 일로 채우는 하루, 한 걸음씩.</p></div>
@@ -47,7 +53,7 @@
     <section class="weekly-insights" aria-labelledby="insights-title">
       <h2 id="insights-title">한 주 돌아보기 <span id="stats-week-range"></span></h2>
       <div class="stats-cards" id="stats-cards"></div>
-      <p class="stats-hint">종료 시각이 있는 기록을 합산합니다. 겹친 활동은 각각 계산하며, 일평균은 7일 기준입니다.</p>
+      <p id="time-summary" class="stats-hint"></p>
       <section class="weekly-review" aria-labelledby="review-title"><h3 id="review-title">지난주와 비교</h3><p id="review-summary"></p><div id="review-categories"></div><p id="review-goals" class="stats-hint"></p></section>
       <details id="goal-details">
         <summary>카테고리별 시간과 주간 목표</summary>
@@ -105,6 +111,7 @@
 
     <section class="app-menu" id="app-menu" aria-label="기록 관리">
       <p class="section-intro">나의 기록을 관리하세요.</p>
+      <section class="pwa-card"><h2>홈 화면에서 바로 열기</h2><p id="pwa-status" class="stats-hint">앱 설치 지원을 확인하고 있어요.</p><button id="install-app-btn" class="primary-btn hidden" type="button">앱 설치</button><button id="update-app-btn" class="secondary-btn hidden" type="button">새 버전 적용</button></section>
       <section class="sync-card" aria-labelledby="sync-title"><h2 id="sync-title">기기 간 동기화</h2><p id="sync-status" role="status">연결 확인 중…</p><p id="sync-account"></p><button id="sync-now-btn" class="primary-btn" type="button">지금 동기화</button><div id="sync-conflicts" class="hidden"><p>다른 기기와 같은 기록을 수정했어요. 유지할 기록을 선택하세요. 선택 전 내용은 이 기기에 복구 파일로 보관합니다.</p><button id="sync-use-cloud-btn" class="secondary-btn" type="button">클라우드 기록 유지</button><button id="sync-use-local-btn" class="secondary-btn" type="button">이 기기 기록 유지</button></div><button id="sync-recovery-btn" class="secondary-btn hidden" type="button">충돌 전 기록 내려받기</button><p class="stats-hint">로그인 계정별로 기록·노트·목표·템플릿을 저장합니다. API 키는 동기화하지 않습니다.</p></section>
       <button id="templates-btn" class="menu-action" type="button">반복 일과 템플릿 <span>↗</span></button>
       <button id="settings-btn" class="menu-action" type="button">AI 연결 설정 <span>↗</span></button>
@@ -112,7 +119,7 @@
       <button id="import-btn" class="menu-action" type="button">백업 복원 <span>↑</span></button>
       <input id="import-file" type="file" accept="application/json,.json" hidden>
       <button id="clear-day-btn" class="menu-action danger" type="button">선택한 날 기록 지우기 <span>×</span></button>
-      <p class="storage-notice">오프라인 변경은 이 기기에 보관하고, 연결되면 동기화합니다. 파일로도 백업할 수 있습니다.</p>
+      <p class="storage-notice">오프라인 변경과 작성 중인 초안은 이 기기에 보관합니다. 저장한 기록은 연결되면 동기화합니다.</p>
     </section>
 
     <nav class="bottom-nav" aria-label="주 메뉴">
@@ -151,6 +158,7 @@
   <div id="entry-overlay" class="modal-overlay hidden">
     <form id="entry-form" class="modal" role="dialog" aria-modal="true" aria-labelledby="entry-editor-title">
       <div class="ai-panel-head"><h2 id="entry-editor-title">직접 기록</h2><button id="entry-close-btn" class="icon-btn" type="button" aria-label="닫기">×</button></div>
+      <p id="entry-draft-status" class="stats-hint" role="status"></p><button id="discard-draft-btn" class="draft-clear-btn" type="button">이 초안 비우기</button>
       <label class="field-label" for="entry-title-input">활동</label><input id="entry-title-input" maxlength="80" required placeholder="무엇을 했나요?">
       <label class="field-label" for="entry-date-input">날짜</label><input id="entry-date-input" type="date" min="1900-01-01" max="9999-12-31" required>
       <label class="field-label" for="entry-category-input">분류</label><select id="entry-category-input"><option value="study">공부</option><option value="work">업무</option><option value="exercise">운동</option><option value="sleep">수면</option><option value="meal">식사</option><option value="commute">이동</option><option value="rest">휴식</option><option value="other">기타</option></select>
@@ -219,6 +227,7 @@
 
   <script src="config.js"></script>
   <script src="sync.js"></script>
+  <script src="pwa.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

@@ -43,11 +43,14 @@ export function createWorker(assets = {}) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
       if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', { status: 405 });
-      const asset = assets[url.pathname === '/' ? '/index.html' : url.pathname];
+      if (!url.pathname.endsWith('/') && assets[url.pathname + '/index.html']) return Response.redirect(new URL(url.pathname + '/', url.origin), 302);
+      const asset = assets[url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname];
       if (!asset) return new Response('Not found', { status: 404 });
-      return new Response(request.method === 'HEAD' ? null : asset.body, { headers: {
+      const body = request.method === 'HEAD' ? null : asset.encoding === 'base64' ? Uint8Array.from(atob(asset.body), character => character.charCodeAt(0)) : asset.body;
+      return new Response(body, { headers: {
         'Content-Type': asset.type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff',
-        'Referrer-Policy': 'same-origin' } });
+        'Referrer-Policy': 'same-origin', ...(url.pathname === '/sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
+        ...(url.pathname.endsWith('.zip') ? { 'Content-Disposition':'attachment; filename="DAILY_PRESENTATION.zip"' } : {}) } });
     }
     const owner = request.headers.get('oai-authenticated-user-id');
     if (!owner) return json({ error: 'Sign in required' }, 401);

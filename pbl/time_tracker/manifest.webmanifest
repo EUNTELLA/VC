@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "DAILY — 나만의 하루 기록",
+  "short_name": "DAILY",
+  "description": "하루 기록, 주간 목표와 기기 간 동기화",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f3ec",
+  "theme_color": "#f5f3ec",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

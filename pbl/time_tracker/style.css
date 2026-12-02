@@ -265,3 +265,25 @@ input::placeholder, textarea::placeholder { color: #78766d; opacity: 1; }
 .app:not([data-view='daily']) .schedule-subtitle { display: none; }
 .schedule-subtitle { max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .undo-banner { top: max(16px, env(safe-area-inset-top)); bottom: auto; }
+
+/* Persistent state and mobile input feedback. */
+.app-status { font-size: 11px; line-height: 1.6; margin: 0 0 16px; color: #53644c; overflow-wrap: anywhere; }
+.app-status[data-state='error'], .app-status[data-state='conflict'] { color: #983f27; }
+.app-status[data-state='offline'], .app-status[data-state='queued'] { color: #766033; }
+.overlap-note { display: inline-block; margin: 9px 0 0; padding: 4px 8px; background: #f1e3ce; color: #80562b; border-radius: 9px; font-size: 11px; }
+.pwa-card { background: #fffdf7; border: 1px solid #e1e5d7; border-radius: 20px; padding: 18px; margin: 18px 0; }
+.pwa-card h2 { font-size: 17px; margin: 0 0 10px; }
+.pwa-card button { margin: 5px 4px 0 0; }
+.draft-clear-btn { border: 0; background: transparent; color: #5a6652; font-size: 12px; text-align: right; padding: 5px 0; }
+#entry-draft-status { margin: 0; }
+@media (max-width: 540px) {
+  .modal input, .modal select, .modal textarea, #day-input, .goal-form input, .goal-form select, #motto-input, .reflection-input { font-size: 16px; }
+  #date-picker { font-size: 14px; }
+  .modal-overlay { padding: 12px; }
+  .modal { padding: 22px; }
+  .activity-footer { flex-wrap: wrap; }
+}
+.todo-title { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.activity-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.load-more { background: #e6ebdc; color: #324631; border: 0; border-radius: 14px; padding: 14px; font-size: 13px; min-height: 44px; }
+.load-more-item .load-more { width: 100%; }
