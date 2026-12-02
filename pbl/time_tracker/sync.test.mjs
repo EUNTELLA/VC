@@ -1,0 +1,129 @@
+// Created: 2026-12-02 20:19:19
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createWorker } from './worker.mjs';
+const require = createRequire(import.meta.url);
+const DailySync = require('./sync.js');
+const KEY = 'pbl_timetracker_day_2026-12-02';
+const value = notes => ({ motto: '', notes });
+
+function database() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('./0000_daily_records.sql', import.meta.url), 'utf8'));
+  const prepare = sql => {
+    const statement = db.prepare(sql);
+    return { bind: (...args) => ({ all: async () => ({ results: statement.all(...args) }), first: async () => statement.get(...args) || null }) };
+  };
+  return { prepare, batch: async statements => {
+    db.exec('BEGIN');
+    try { const results = []; for (const statement of statements) results.push(await statement.all()); db.exec('COMMIT'); return results; }
+    catch (error) { db.exec('ROLLBACK'); throw error; }
+  } };
+}
+
+function storage() {
+  const data = new Map();
+  return { get length() { return data.size; }, key: index => [...data.keys()][index] ?? null,
+    getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
+}
+
+function setup() {
+  const DB = database();
+  const worker = createWorker({ '/index.html': { body: '<h1>DAILY</h1>', type: 'text/html' } });
+  const fetchFor = owner => (path, options = {}) => worker.fetch(new Request(`https://daily.test${path}`, {
+    ...options, headers: { ...options.headers, ...(owner ? { 'oai-authenticated-user-id': owner } : {}) }
+  }), { DB });
+  const makeClient = (store = storage(), fetchImpl = fetchFor('alice')) => {
+    const statuses = [];
+    const client = new DailySync({ storage: store, isRecordKey: key => /^pbl_timetracker_(day|entries|goals)_\d{4}-\d{2}-\d{2}$/.test(key) || key === 'pbl_timetracker_templates',
+      fetchImpl, onStatus: status => statuses.push(status), schedule: () => 1 });
+    return { client, store, statuses };
+  };
+  return { worker, DB, fetchFor, makeClient };
+}
+
+test('worker rejects unauthenticated, cross-origin and settings writes', async () => {
+  const app = setup();
+  assert.equal((await app.fetchFor(null)('/api/sync')).status, 401);
+  const options = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ changes: [{ key: 'pbl_timetracker_settings', value: { apiKey: 'secret' }, baseRevision: 0 }] }) };
+  assert.equal((await app.fetchFor('alice')('/api/sync', options)).status, 400);
+  options.headers.Origin = 'https://other.test';
+  assert.equal((await app.fetchFor('alice')('/api/sync', options)).status, 403);
+  assert.equal((await app.fetchFor(null)('/.env')).status, 404);
+  assert.equal((await app.fetchFor(null)('/')).status, 200);
+});
+
+test('local migration syncs to another device, while other accounts remain isolated', async () => {
+  const app = setup();
+  const a = app.makeClient();
+  a.store.setItem(KEY, JSON.stringify(value('Original')));
+  await a.client.sync();
+  assert.equal(a.statuses.at(-1).state, 'ready');
+  const b = app.makeClient(); await b.client.sync();
+  assert.deepEqual(JSON.parse(b.store.getItem(KEY)), value('Original'));
+  const other = await (await app.fetchFor('bob')('/api/sync')).json();
+  assert.equal(other.records.length, 0);
+  a.client.fetch = app.fetchFor('bob'); await a.client.sync();
+  assert.equal(a.statuses.at(-1).state, 'error');
+  assert.equal(JSON.parse(a.store.getItem(KEY)).notes, 'Original');
+});
+
+test('simultaneous edits require a choice and preserve the losing version', async () => {
+  const app = setup(); const a = app.makeClient(); const b = app.makeClient();
+  a.store.setItem(KEY, JSON.stringify(value('Original'))); await a.client.sync(); await b.client.sync();
+  a.store.setItem(KEY, JSON.stringify(value('Device A'))); a.client.track(KEY); await a.client.sync();
+  b.store.setItem(KEY, JSON.stringify(value('Device B'))); b.client.track(KEY); await b.client.sync();
+  assert.equal(b.statuses.at(-1).state, 'conflict');
+  assert.equal(JSON.parse(b.store.getItem(KEY)).notes, 'Device B');
+  await b.client.resolve(false);
+  await a.client.sync();
+  assert.equal(JSON.parse(a.store.getItem(KEY)).notes, 'Device B');
+  const backup = JSON.parse(b.store.getItem('pbl_timetracker_sync_recovery'));
+  assert.equal(backup.data[KEY].notes, 'Device A');
+});
+
+test('deletions propagate as tombstones and offline edits are not silently discarded', async () => {
+  const app = setup(); const a = app.makeClient(); const b = app.makeClient();
+  a.store.setItem(KEY, JSON.stringify(value('Original'))); await a.client.sync(); await b.client.sync();
+  a.store.removeItem(KEY); a.client.track(KEY); await a.client.sync();
+  b.store.setItem(KEY, JSON.stringify(value('Offline edit'))); b.client.track(KEY); await b.client.sync();
+  assert.equal(b.statuses.at(-1).state, 'conflict');
+  await b.client.resolve(true);
+  assert.equal(b.store.getItem(KEY), null);
+  assert.equal(JSON.parse(b.store.getItem('pbl_timetracker_sync_recovery')).data[KEY].notes, 'Offline edit');
+  const cloud = await (await app.fetchFor('alice')('/api/sync')).json();
+  assert.equal(cloud.records[0].value, null);
+  assert.equal(cloud.records[0].revision, 2);
+});
+
+test('typing during an upload stays pending and is sent on the next sync', async () => {
+  const app = setup(); const a = app.makeClient();
+  a.store.setItem(KEY, JSON.stringify(value('First'))); await a.client.sync();
+  a.store.setItem(KEY, JSON.stringify(value('Second'))); a.client.track(KEY);
+  let changed = false;
+  a.client.fetch = async (path, options) => {
+    if (options.method === 'PUT' && !changed) { changed = true; a.store.setItem(KEY, JSON.stringify(value('Third'))); a.client.track(KEY); }
+    return app.fetchFor('alice')(path, options);
+  };
+  await a.client.sync();
+  assert.equal(a.client.pending.has(KEY), true);
+  await a.client.sync();
+  assert.equal(a.client.pending.has(KEY), false);
+  const cloud = await (await app.fetchFor('alice')('/api/sync')).json();
+  assert.equal(cloud.records[0].value.notes, 'Third');
+});
+
+test('offline changes survive reload and retry without storing API settings', async () => {
+  const app = setup(); const a = app.makeClient();
+  a.store.setItem(KEY, JSON.stringify(value('Offline'))); a.client.track(KEY);
+  a.store.setItem('pbl_timetracker_settings', JSON.stringify({ apiKey: 'never-upload' }));
+  a.client.fetch = async () => { throw new Error('Offline'); }; await a.client.sync();
+  assert.equal(a.statuses.at(-1).state, 'error');
+  const restarted = app.makeClient(a.store); await restarted.client.sync();
+  const cloud = await (await app.fetchFor('alice')('/api/sync')).json();
+  assert.equal(cloud.records.length, 1);
+  assert.equal(cloud.records[0].value.notes, 'Offline');
+});

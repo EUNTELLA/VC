@@ -5,34 +5,71 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI 타임트래커</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&display=swap">
+  <meta name="description" content="하루 이야기를 시간 기록으로. AI 다이어리, 주간 기록과 나만의 루틴을 한곳에서 관리하세요.">
+  <meta name="theme-color" content="#f5f3ec">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app">
+  <div class="app" id="app-root" data-view="home">
+    <section class="home-view" aria-label="홈 대시보드">
+      <div class="home-top"><span class="little-note">Small steps<br>Big results ↗</span><button id="home-settings-btn" class="home-profile" type="button" aria-label="설정 열기">D<span></span></button></div>
+      <div class="home-greeting"><p id="home-greeting">오늘도 반가워요,</p><h2>나만의 속도로.</h2><p>좋아하는 일로 채우는 하루, 한 걸음씩.</p></div>
+      <button id="home-week-btn" class="week-hero" type="button" aria-label="이번 주 통계와 목표 보기">
+        <svg class="mountain-art" aria-hidden="true" viewBox="0 0 500 180" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#c4c7ae"/><stop offset="1" stop-color="#687c6b"/></linearGradient></defs><path fill="url(#sky)" d="M0 0h500v180H0z"/><path fill="#7c8f7c" d="m0 90 65-48 58 24 82-48 85 59 69-46 88 36 53-29v142H0z"/><path fill="#51695c" d="m0 103 78-31 66 49 96-55 73 29 83-21 104 34v72H0z"/><path fill="#2f4c3e" d="m0 85 105 62 77-20 70 20 85-35 163 24v44H0z"/><path fill="#193a2d" d="m22 30-13 37h8L3 94h15v43h8V94h15L27 67h8Zm42 47L53 106h7l-13 24h13v38h7v-38h13l-13-24h7Zm374-5-12 34h8l-14 26h14v48h8v-48h14l-14-26h8Z"/></svg>
+        <span class="hero-eyebrow">이번 주의 작은 성취</span><span class="hero-main" id="home-progress-value">0 / 7</span><span class="hero-bottom"><span id="home-progress-label">기록한 날</span><span>계속 나아가기 ↗</span></span><span class="hero-track"><span id="home-progress-bar"></span></span>
+      </button>
+      <div class="home-section-heading"><h3>이번 주 집중</h3><button id="home-all-stats-btn" type="button">전체 보기 ↗</button></div>
+      <div id="home-categories" class="home-categories"></div>
+      <div class="home-section-heading"><h3>오늘의 할 일</h3><span id="home-task-count"></span></div>
+      <div id="home-tasks" class="home-tasks"></div>
+      <p class="little-note footer-note">Better<br>than yesterday ↗</p>
+    </section>
     <header class="app-header">
-      <h1>DAILY</h1>
+      <div><h1 id="view-title">일정</h1><p class="schedule-subtitle">오늘을 기록하고, 내일을 만들어요.</p></div>
       <div class="header-actions">
-        <button id="clear-day-btn" class="header-btn danger" type="button">이 날 기록 지우기</button>
-        <button id="templates-btn" class="header-btn" type="button">📋 템플릿</button>
-        <button id="settings-btn" class="header-btn" type="button">⚙️ 설정</button>
+        <button id="search-open-btn" class="search-icon-btn" type="button" aria-label="기록 검색">⌕</button>
+        <label class="date-picker-label"><span aria-hidden="true">▦</span><input id="date-picker" aria-label="기록 날짜 선택" type="date" min="1900-01-01" max="9999-12-31"></label>
       </div>
     </header>
 
     <section class="weekly" aria-label="이번 주">
       <div class="weekly-head">
-        <span class="weekly-title">WEEKLY</span>
+        <div class="week-navigation">
+          <button id="prev-week-btn" class="header-btn" type="button" aria-label="이전 주">←</button>
+          <button id="today-btn" class="header-btn" type="button">오늘</button>
+          <button id="next-week-btn" class="header-btn" type="button" aria-label="다음 주">→</button>
+        </div>
         <span class="weekly-total" id="week-total"></span>
       </div>
       <div class="week-strip" id="week-strip"></div>
     </section>
 
+    <section class="weekly-insights" aria-labelledby="insights-title">
+      <h2 id="insights-title">한 주 돌아보기 <span id="stats-week-range"></span></h2>
+      <div class="stats-cards" id="stats-cards"></div>
+      <p class="stats-hint">종료 시각이 있는 기록을 합산합니다. 겹친 활동은 각각 계산하며, 일평균은 7일 기준입니다.</p>
+      <section class="weekly-review" aria-labelledby="review-title"><h3 id="review-title">지난주와 비교</h3><p id="review-summary"></p><div id="review-categories"></div><p id="review-goals" class="stats-hint"></p></section>
+      <details id="goal-details">
+        <summary>카테고리별 시간과 주간 목표</summary>
+        <form id="goal-form" class="goal-form">
+          <label>분류 <select id="goal-category">
+            <option value="study">공부</option><option value="work">업무</option>
+            <option value="exercise">운동</option><option value="sleep">수면</option>
+            <option value="meal">식사</option><option value="commute">이동</option>
+            <option value="rest">휴식</option><option value="other">기타</option>
+          </select></label>
+          <label>주간 목표 <input id="goal-hours" type="number" min="0" max="168" step="0.25" placeholder="예: 10" required> 시간</label>
+          <button class="header-btn" type="submit">목표 저장</button>
+          <span class="stats-hint">0시간으로 저장하면 목표가 해제됩니다.</span>
+        </form>
+        <p id="goal-message" role="status" class="stats-hint"></p>
+        <div id="category-stats" class="category-stats"></div>
+      </details>
+    </section>
+
     <main class="sheet">
       <section class="sheet-top">
         <div class="date-box">
-          <span class="field-tag">날짜</span>
           <span class="date-text" id="date-text"></span>
         </div>
         <label class="motto-box">
@@ -46,25 +83,47 @@
         <div class="timeline-area">
           <div class="timeline-head">
             <span></span>
-            <span class="field-tag">시간 기록</span>
+            <span class="field-tag">오늘의 타임라인</span>
           </div>
           <div class="timeline" id="timeline"></div>
         </div>
 
         <div class="side-area">
-          <div class="side-section">
+          <div class="side-section todo-section">
             <span class="field-tag">할 일 · 시간 미지정 활동</span>
             <ul class="todo-list" id="todo-list"></ul>
             <p class="empty-hint hidden" id="todo-empty-hint">아직 없습니다.</p>
           </div>
 
-          <div class="side-section">
+          <div class="side-section notes-section">
             <label class="field-tag" for="notes-input">보고 느낀 것</label>
             <textarea id="notes-input" class="reflection-input" rows="10"></textarea>
           </div>
         </div>
       </section>
     </main>
+
+    <section class="app-menu" id="app-menu" aria-label="기록 관리">
+      <p class="section-intro">나의 기록을 관리하세요.</p>
+      <section class="sync-card" aria-labelledby="sync-title"><h2 id="sync-title">기기 간 동기화</h2><p id="sync-status" role="status">연결 확인 중…</p><p id="sync-account"></p><button id="sync-now-btn" class="primary-btn" type="button">지금 동기화</button><div id="sync-conflicts" class="hidden"><p>다른 기기와 같은 기록을 수정했어요. 유지할 기록을 선택하세요. 선택 전 내용은 이 기기에 복구 파일로 보관합니다.</p><button id="sync-use-cloud-btn" class="secondary-btn" type="button">클라우드 기록 유지</button><button id="sync-use-local-btn" class="secondary-btn" type="button">이 기기 기록 유지</button></div><button id="sync-recovery-btn" class="secondary-btn hidden" type="button">충돌 전 기록 내려받기</button><p class="stats-hint">로그인 계정별로 기록·노트·목표·템플릿을 저장합니다. API 키는 동기화하지 않습니다.</p></section>
+      <button id="templates-btn" class="menu-action" type="button">반복 일과 템플릿 <span>↗</span></button>
+      <button id="settings-btn" class="menu-action" type="button">AI 연결 설정 <span>↗</span></button>
+      <button id="export-btn" class="menu-action" type="button">기록 백업 <span>↓</span></button>
+      <button id="import-btn" class="menu-action" type="button">백업 복원 <span>↑</span></button>
+      <input id="import-file" type="file" accept="application/json,.json" hidden>
+      <button id="clear-day-btn" class="menu-action danger" type="button">선택한 날 기록 지우기 <span>×</span></button>
+      <p class="storage-notice">오프라인 변경은 이 기기에 보관하고, 연결되면 동기화합니다. 파일로도 백업할 수 있습니다.</p>
+    </section>
+
+    <nav class="bottom-nav" aria-label="주 메뉴">
+      <button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H7V10l5-4 5 4v10M10 20v-7h4v7"/></svg><span>홈</span></button>
+      <button id="nav-daily" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m3 0h1M7 17h2m3 0h2"/></svg><span>일정</span></button>
+      <button id="nav-journal" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>노트</span></button>
+      <button id="nav-stats" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16V7" stroke-linecap="round"/></svg><span>통계</span></button>
+      <button id="nav-menu" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16" stroke-linecap="round"/></svg><span>메뉴</span></button>
+    </nav>
+    <button id="ai-fab" class="floating-add" type="button" aria-label="기록 추가" aria-expanded="false">+</button>
+    <div id="record-actions" class="record-actions hidden"><button id="manual-entry-btn" type="button">직접 기록하기 <span>↗</span></button><button id="ai-entry-btn" type="button">AI로 하루 정리 <span>✧</span></button></div>
   </div>
 
   <div class="ai-panel hidden" id="ai-panel" role="dialog" aria-labelledby="ai-panel-title">
@@ -86,8 +145,29 @@
     <button id="submit-btn" class="primary-btn" type="button" disabled>하루 기록 만들기</button>
   </div>
 
-  <button id="ai-fab" class="ai-fab" type="button" aria-label="AI로 기록하기">✨</button>
   <div class="toast hidden" id="toast"></div>
+  <div id="undo-banner" class="undo-banner hidden" role="status"><span id="undo-message"></span><button id="undo-btn" type="button">되돌리기</button></div>
+
+  <div id="entry-overlay" class="modal-overlay hidden">
+    <form id="entry-form" class="modal" role="dialog" aria-modal="true" aria-labelledby="entry-editor-title">
+      <div class="ai-panel-head"><h2 id="entry-editor-title">직접 기록</h2><button id="entry-close-btn" class="icon-btn" type="button" aria-label="닫기">×</button></div>
+      <label class="field-label" for="entry-title-input">활동</label><input id="entry-title-input" maxlength="80" required placeholder="무엇을 했나요?">
+      <label class="field-label" for="entry-date-input">날짜</label><input id="entry-date-input" type="date" min="1900-01-01" max="9999-12-31" required>
+      <label class="field-label" for="entry-category-input">분류</label><select id="entry-category-input"><option value="study">공부</option><option value="work">업무</option><option value="exercise">운동</option><option value="sleep">수면</option><option value="meal">식사</option><option value="commute">이동</option><option value="rest">휴식</option><option value="other">기타</option></select>
+      <div class="editor-times"><label>시작<input id="entry-start-input" type="time"></label><label>종료<input id="entry-end-input" type="time"></label></div>
+      <p class="stats-hint">시각을 비우면 할 일로 저장해요. 종료가 시작보다 이르면 다음 날로 계산합니다.</p>
+      <label class="field-label" for="entry-status-input">상태</label><select id="entry-status-input"><option value="">기록됨</option><option value="done">완료</option><option value="missed">못 했어요</option></select>
+      <p id="entry-error" class="form-error" role="alert"></p><button class="primary-btn" type="submit">저장</button>
+    </form>
+  </div>
+
+  <div id="search-overlay" class="modal-overlay hidden">
+    <section class="modal search-modal" role="dialog" aria-modal="true" aria-labelledby="search-title">
+      <div class="ai-panel-head"><h2 id="search-title">기록 검색</h2><button id="search-close-btn" class="icon-btn" type="button" aria-label="닫기">×</button></div>
+      <form id="search-form"><label class="field-label" for="search-query">키워드</label><input id="search-query" type="search" placeholder="활동 이름으로 찾기"><label class="field-label" for="search-category">분류</label><select id="search-category"><option value="">전체</option><option value="study">공부</option><option value="work">업무</option><option value="exercise">운동</option><option value="sleep">수면</option><option value="meal">식사</option><option value="commute">이동</option><option value="rest">휴식</option><option value="other">기타</option></select><div class="editor-times"><label>시작 날짜<input id="search-from" type="date"></label><label>끝 날짜<input id="search-to" type="date"></label></div><button class="primary-btn" type="submit">검색</button></form>
+      <p id="search-count" role="status" class="stats-hint"></p><div id="search-results"></div>
+    </section>
+  </div>
 
   <div class="modal-overlay hidden" id="templates-overlay">
     <div class="modal modal-wide" role="dialog" aria-labelledby="templates-title">
@@ -138,6 +218,7 @@
   </div>
 
   <script src="config.js"></script>
+  <script src="sync.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

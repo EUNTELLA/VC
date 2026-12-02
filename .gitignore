@@ -13,4 +13,8 @@ Thumbs.db
 
 .env
 pbl/time_tracker/config.js
+sites/**/.sites-checkout/
+sites/daily-webapp/
+sites/*.tar.gz
+sites/.daily-preview/
 # google/gemma-4-26b-a4b-it:free

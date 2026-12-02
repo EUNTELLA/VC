@@ -7,6 +7,23 @@
 전체 요구사항/아키텍처 결정은 `PRD.md` 참고.
 
 ## Progress
+- [x] Manual entry/edit/date moves, 10-second deletion undo, title/category/date search,
+      previous-week review with goal rates; authenticated D1 synchronization with offline queue,
+      conditional revisions and recoverable conflict choices. API settings remain device-local.
+- [x] `worker.mjs` is the server source; `prepare_site.cjs` prepares the existing Sites checkout,
+      `build_site.cjs` embeds only public assets. Schema migration: `0000_daily_records.sql`.
+      Run `node --test pbl/time_tracker/script.test.cjs pbl/time_tracker/sync.test.mjs` from root.
+- [x] Added cream/sage home dashboard from updated user reference: weekly progress,
+      category goal cards, today's activity actions, home tab and floating AI input.
+      Hero falls back to recorded days when no weekly goals exist; no sample records are shipped.
+- [x] Mobile card redesign from user reference: warm gray shell, date pills, time/activity rows,
+      status chips, bottom navigation for daily/journal/stats/AI/menu; system typography.
+      Replaces the former grid timeline. Existing storage keys and weekly calculations are preserved.
+- [x] Unified Gaegu font; weekly summary cards and per-category weekly goals (15-minute increments).
+      Goals use `pbl_timetracker_goals_<Sunday>` and are included in backup/restore.
+- [x] Web edition: date picker, week navigation, JSON backup/restore without API settings.
+- [x] Static deployment source in `sites/daily-webapp`; `prepare.cjs` copies only public assets.
+      This is a separate Sites Git checkout, ignored by the parent coursework repository.
 - [x] Launch config reads root `.env` then project `.env`; generated config is ignored.
 - [x] AI submissions retain their original date across navigation and preserve new drafts.
 - [x] Added offline regression checks: `node --test script.test.cjs`.
@@ -23,8 +40,9 @@
       AI 입력에서 이름만 언급하면 그대로 추가, AI 패널 칩으로 원클릭 추가.
 
 ## Tech stack
-순수 HTML/CSS/JS, 4개 파일(`index.html`/`style.css`/`script.js`) +
-`Open_App.bat` — 서버/빌드 단계 없음. week06/week07과 동일한 패턴.
+순수 HTML/CSS/JS 클라이언트와 로컬 `Open_App.bat` 실행을 유지한다.
+온라인 모드는 Cloudflare Worker + D1 (`DB`)로 계정별 동기화를 제공한다.
+빌드는 `prepare_site.cjs`와 `build_site.cjs`, 로그인은 Sites 플랫폼을 사용한다.
 LLM 호출만 예외적으로 외부 API(OpenRouter)를 브라우저에서 직접 `fetch`.
 
 ## Files
@@ -34,15 +52,10 @@ LLM 호출만 예외적으로 외부 API(OpenRouter)를 브라우저에서 직�
 - `prompts.md` — 앱을 처음부터 만드는 5단계 개발 프롬프트(단계별로 PRD의
   수용 기준 AC 번호로 확인).
 - `image.png` — v2 레이아웃의 참고 이미지(종이 데일리 플래너).
-- `index.html` — `.weekly` 주간 스트립 + `.sheet` 기록지(상단 날짜/다짐,
-  타임라인, 할 일 목록, "보고 느낀 것" textarea) + 플로팅 버튼(`#ai-fab`)과 AI 패널(`#ai-panel`,
-  텍스트 영역/제출) + 토스트 + 설정 모달 마크업. Gaegu 손글씨 폰트를
-  Google Fonts에서 불러오며, 오프라인이면 시스템 폰트로 대체된다.
-- `style.css` — 타임라인은 `.timeline` 안에 24개의 `.hour-row`
-  (라벨 | 기록 칸)를 쌓고, 활동 블록(`.entry-block`)을
-  `position: absolute`로 얹는다. `--hour-height`가 세로 스케일을 정한다(`script.js`의 `HOUR_HEIGHT`와
-  일치해야 함). 카테고리 파스텔 색상은 `.category-<key>` 클래스로 블록과
-  배지가 공유하고, `mix-blend-mode: multiply`로 형광펜 느낌을 낸다.
+- `index.html` — 날짜 선택, 주간 스트립, 활동 카드, 노트, 통계, 관리 화면과
+  하단 메뉴. `#ai-fab`은 하단 AI 입력 버튼이다. 시스템 글꼴을 사용한다.
+- `style.css` — 모바일 중심 베이지 화면과 흰색 카드. `.activity-row`는 왼쪽 시각과
+  오른쪽 카드로 구성된다. `#app-root[data-view]`로 기록/노트/통계/메뉴를 전환한다.
 - `script.js` — 전체 로직. 핵심 함수:
   - `callOpenRouter`/`buildSystemPrompt`/`parseAIContent`/`normalizeEntries`
     — OpenRouter Chat Completions 호출, 시스템 프롬프트 구성, 방어적 JSON
@@ -50,8 +63,8 @@ LLM 호출만 예외적으로 외부 API(OpenRouter)를 브라우저에서 직�
     `category`/`startTime`/`endTime` 검증 및 정규화.
   - `renderTimeline`/`renderTodos`/`render` — `startTime`이 `null`인
     항목은 타임라인이 아니라 할 일 목록으로 분기. `sheetOffset`이 시각을
-    04:00 기준 분으로 바꾸고, `entrySpan`/`entryDurationMinutes`가 블록
-    위치·길이를 계산한다(타임라인과 주간 합계가 공유).
+    04:00 기준 분으로 바꾸고, `entrySpan`/`entryDurationMinutes`가 카드 정렬과
+    기록 시간 계산에 사용된다. `setAppView`는 하단 메뉴를 전환한다.
   - `renderWeek`/`summarizeDay`/`selectDate` — 이번 주 일~토 스트립.
     모든 읽기/쓰기는 `selectedDate`(기본값 `TODAY_KEY`) 기준이다.
   - `normalizeReflection`/`mergeReflection`, `loadDayMeta`/`saveDayMeta`
