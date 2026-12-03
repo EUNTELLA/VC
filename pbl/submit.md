@@ -27,7 +27,7 @@
     (본인 계정 로그인 필요, 추가 기능은 아직 배포 안 함)
 - **결과보고서**: `time_tracker/report/FINAL_REPORT.md` → PDF `FINAL_REPORT.pdf`
   - 추가 기능, 개선 사항 6건, 테스트 58개 반영
-  - `FINAL_REPORT.docx`는 12월 2일 버전 그대로(이 PC에 Python이 없어 다시 만들지 못함)
+  - 편집용 `FINAL_REPORT.docx`도 같은 내용으로 다시 만듦(`build_documents.py`)
 - **발표자료**: Claude 슬라이드 덱 11장
   (https://claude.ai/artifact/2vxizRjn6DbeVYsYmeuTyS)
   - "발표 전 추가" 슬라이드 추가, 검증 슬라이드 58개로 수정, 발표 약 5분 55초

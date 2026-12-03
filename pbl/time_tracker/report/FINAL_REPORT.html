@@ -1,16 +1,5 @@
-<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><base href="file:///C:/Users/YUHAN/Desktop/VC/pbl/time_tracker/report/"><title>DAILY PBL 결과보고서</title><style>@page{size:A4;margin:18mm 17mm 19mm}*{box-sizing:border-box}
-body{font-family:'Malgun Gothic','맑은 고딕',sans-serif;color:#222a36;font-size:13px;line-height:1.8;margin:0}
-h1{font-size:26px;color:#20295f;margin:0 0 14px;letter-spacing:-.7px}
-h2{font-size:19px;color:#20295f;margin:27px 0 12px;break-after:avoid}
-h3{font-size:15px;color:#303c64;margin:21px 0 9px;break-after:avoid}
-p{margin:0 0 12px;orphans:3;widows:3}
-table{border-collapse:collapse;width:100%;margin:15px 0 20px;font-size:11px;line-height:1.7}
-th,td{border:1px solid #adb8cb;padding:8px 10px;overflow-wrap:anywhere;vertical-align:top;text-align:left}
-th{background:#20295f;color:#fff}tr:nth-child(even) td{background:#eef3fa}tr{break-inside:avoid}
-pre{white-space:pre-wrap;background:#f4f6fa;border:1px solid #d5dbe6;border-radius:6px;padding:12px 14px;font-size:11.5px;line-height:1.7;break-inside:avoid}
-code{font-family:Consolas,'Malgun Gothic',monospace;font-size:.95em}p code,li code,td code{background:#f1f3f7;padding:0 3px}
-img{display:block;max-width:100%;height:auto;margin:12px auto 18px}a{color:#254e83;text-decoration:none}
-ul,ol{padding-left:24px}li{margin:4px 0}blockquote{margin:0 0 12px;padding:6px 14px;border-left:3px solid #adb8cb;color:#4a5568}</style></head><body><h1>DAILY PBL 결과보고서</h1>
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>DAILY PBL 결과보고서</title><style>@page { size:A4; margin:18mm 17mm 19mm; } *{box-sizing:border-box} body{font-family:'Malgun Gothic','맑은 고딕',sans-serif;color:#222a36;font-size:13px;line-height:1.85;margin:0} h1{font-size:26px;color:#20295f;margin:0 0 14px;letter-spacing:-.7px} h2{font-size:19px;color:#20295f;margin:27px 0 12px;break-after:avoid} h3{font-size:15px;color:#303c64;margin:21px 0 9px;break-after:avoid} p{margin:0 0 12px;orphans:3;widows:3} h1+p{color:#657184;font-size:11px;margin-bottom:22px} table{break-inside:avoid;border-collapse:collapse;width:100%;table-layout:fixed;margin:15px 0 20px;font-size:11px;line-height:1.75} th,td{border:1px solid #adb8cb;padding:10px 11px;overflow-wrap:anywhere;vertical-align:top} th{background:#20295f;color:white;font-weight:bold;text-align:center} tr:nth-child(even) td{background:#eef3fa} tr{break-inside:avoid} thead{display:table-header-group} img{display:block;max-width:100%;height:auto;margin:12px auto 18px;break-inside:avoid} a{color:#254e83;text-decoration:none} code{font-family:'Malgun Gothic',sans-serif;font-size:.96em;background:#f1f3f7;padding:0 3px} ul,ol{padding-left:24px} li{margin:5px 0}.page-start{break-before:page}</style></head><body><!-- Created: 2026-12-02 22:24:33 -->
+<h1>DAILY PBL 결과보고서</h1>
 <p>자연어 기반 개인 시간 기록 웹앱 | 작성일 2026년 12월 3일</p>
 <h2>1. 작품 개요와 주제 선정 이유</h2>
 <h3>1.1 해결하려는 불편</h3>
@@ -22,10 +11,60 @@ ul,ol{padding-left:24px}li{margin:4px 0}blockquote{margin:0 0 12px;padding:6px 1
 <p>현재 구현 범위는 홈 대시보드, 날짜별 활동·노트, 직접 추가·수정·삭제 취소, 기록 검색, 주간 목표·회고, 계정별 동기화와 PWA다. 12월 3일에는 사용자 카테고리, 실시간 타이머·포모도로, 빈 시간 표시, 요일별 기록 차트, 월간 보기, 캘린더 파일(.ics) 내보내기를 추가했다. 온라인 앱은 <a href="https://daily-time-tracker-vc.wry-note-9469.chatgpt.site">DAILY 배포 주소</a>에서 본인 계정으로 사용한다. 여러 모델의 동시 호출, 자동 서브에이전트 협업, 여러 날에 걸친 단일 활동은 현재 범위에 포함하지 않는다.</p>
 <h2>2. 작품 구조도와 문제 개선 방향</h2>
 <h3>2.1 입력에서 화면까지의 흐름</h3>
-<p><img alt="DAILY 입력 AI 검증 동기화 저장 화면 흐름" src="architecture.png"></p>
+<p><img alt="DAILY 입력 AI 검증 동기화 저장 화면 흐름" src="architecture.png" /></p>
 <p>자연어 입력은 OpenRouter의 선택 모델로 전달된다. 응답에서 JSON을 해석한 뒤 제목·분류·시각·상태를 정규화한다. 기록은 브라우저에 먼저 저장하고 Worker API를 통해 계정별 D1 데이터베이스와 동기화한다. 화면은 저장된 기록으로 활동 카드와 통계를 다시 만든다. 직접 입력은 AI 호출을 건너뛰고 검증·저장 단계로 연결된다.</p>
 <h3>2.2 데이터와 화면 구성</h3>
-<table><thead><tr><th>구성</th><th>주요 데이터·기능</th><th>개선하려는 문제</th></tr></thead><tbody><tr><td>활동 Entry</td><td>ID, 제목, 분류, 시작·종료 시각, 상태, 생성 시각</td><td>자연어를 수정 가능한 개별 기록으로 정리</td></tr><tr><td>날짜 메타 DayMeta</td><td>한 줄 다짐, 보고 느낀 점</td><td>시간 정보와 회고를 한 날짜에 연결</td></tr><tr><td>반복 일과 Template</td><td>이름과 활동 목록</td><td>반복 입력의 부담 완화</td></tr><tr><td>주간 목표</td><td>주 시작 날짜와 분류별 목표 시간</td><td>기록을 목표·회고와 연결</td></tr><tr><td>동기화 저장소</td><td>계정 ID, 기록 키, 내용, 버전, 갱신 시각</td><td>기기 간 연속 사용과 동시 수정 보호</td></tr><tr><td>기기 내 초안</td><td>직접 입력·AI·템플릿의 작성 중 내용</td><td>창 닫기·새로고침·업데이트에 따른 입력 손실 방지</td></tr><tr><td>사용자 카테고리</td><td>변하지 않는 ID, 이름, 숨김 여부</td><td>기본 8개 분류로 나누기 어려운 활동 기록</td></tr><tr><td>실행 중 타이머</td><td>모드, 활동, 분류, 시작 시각(포모도로는 단계·회차)</td><td>활동이 끝난 뒤 시각을 다시 적는 부담 완화</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>구성</th>
+<th>주요 데이터·기능</th>
+<th>개선하려는 문제</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>활동 Entry</td>
+<td>ID, 제목, 분류, 시작·종료 시각, 상태, 생성 시각</td>
+<td>자연어를 수정 가능한 개별 기록으로 정리</td>
+</tr>
+<tr>
+<td>날짜 메타 DayMeta</td>
+<td>한 줄 다짐, 보고 느낀 점</td>
+<td>시간 정보와 회고를 한 날짜에 연결</td>
+</tr>
+<tr>
+<td>반복 일과 Template</td>
+<td>이름과 활동 목록</td>
+<td>반복 입력의 부담 완화</td>
+</tr>
+<tr>
+<td>주간 목표</td>
+<td>주 시작 날짜와 분류별 목표 시간</td>
+<td>기록을 목표·회고와 연결</td>
+</tr>
+<tr>
+<td>동기화 저장소</td>
+<td>계정 ID, 기록 키, 내용, 버전, 갱신 시각</td>
+<td>기기 간 연속 사용과 동시 수정 보호</td>
+</tr>
+<tr>
+<td>기기 내 초안</td>
+<td>직접 입력·AI·템플릿의 작성 중 내용</td>
+<td>창 닫기·새로고침·업데이트에 따른 입력 손실 방지</td>
+</tr>
+<tr>
+<td>사용자 카테고리</td>
+<td>변하지 않는 ID, 이름, 숨김 여부</td>
+<td>기본 8개 분류로 나누기 어려운 활동 기록</td>
+</tr>
+<tr>
+<td>실행 중 타이머</td>
+<td>모드, 활동, 분류, 시작 시각(포모도로는 단계·회차)</td>
+<td>활동이 끝난 뒤 시각을 다시 적는 부담 완화</td>
+</tr>
+</tbody>
+</table>
 <p>화면은 홈·일정·노트·통계·메뉴로 나누었다. 홈은 실제 기록과 목표에서 주간 성취를 계산하고, 일정은 시각과 활동 카드를 짝지어 보여주며 기록 사이 30분 이상의 빈 시간을 표시한다. 통계는 주간 요약 카드, 요일별 막대 차트, 월간 달력, 지난주 비교와 목표를 보여준다. 긴 목록은 50개씩 펼쳐 보도록 구성했다.</p>
 <h3>2.3 저장 방식의 선택</h3>
 <p>초기 로컬 버전은 localStorage만 사용했다. 기기 간 동기화가 필요해 온라인 버전에 Cloudflare Worker와 D1을 추가했다. 과제에서 제시한 Supabase의 대체 저장 방식으로 D1을 사용한 이유는 현재 배포 환경에서 Worker의 DB 바인딩과 연결할 수 있기 때문이다. 브라우저 저장은 오프라인 캐시로 유지하고 서버는 로그인 계정 ID로 기록을 분리한다.</p>
@@ -35,7 +74,36 @@ ul,ol{padding-left:24px}li{margin:4px 0}blockquote{margin:0 0 12px;padding:6px 1
 <p>API는 프로그램 간에 정해진 형식으로 요청과 응답을 주고받는 인터페이스다. 본 프로젝트는 모델 ID와 메시지를 요청 본문에 담아 OpenRouter Chat Completions API로 전송한다. 응답 텍스트를 바로 화면에 넣지 않고 JSON 해석과 값 검증을 거쳐 사용한다. 요청 형식은 <a href="https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion">OpenRouter 공식 API 문서</a>를 참고했다.</p>
 <h3>3.2 모델 선택과 다중 모델 연동</h3>
 <p>모델 ID를 설정으로 분리하면 같은 앱에서 비교 대상을 바꿀 수 있다. DAILY에는 GPT-4o mini, Claude Haiku 4.5, Gemini 2.5 Flash의 ID를 후보로 등록했으며 기본값은 GPT-4o mini다. 현재는 요청당 하나의 모델을 선택한다. 여러 모델의 결과를 동시에 결합하는 구조와는 구분된다.</p>
-<table><thead><tr><th>비교 후보 ID</th><th>프로젝트에서의 위치</th><th>비교 시 확인할 항목</th><th>결과 해석</th></tr></thead><tbody><tr><td>openai/gpt-4o-mini</td><td>기본 설정</td><td>활동·시각·상태 추출과 JSON 적합성</td><td>기준 후보이며 우수성 실측은 없음</td></tr><tr><td>anthropic/claude-haiku-4.5</td><td>대체 선택 후보</td><td>같은 입력의 추출 결과·시간·비용</td><td>공통 입력 실험 필요</td></tr><tr><td>google/gemini-2.5-flash</td><td>대체 선택 후보</td><td>같은 입력의 추출 결과·시간·비용</td><td>공통 입력 실험 필요</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>비교 후보 ID</th>
+<th>프로젝트에서의 위치</th>
+<th>비교 시 확인할 항목</th>
+<th>결과 해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>openai/gpt-4o-mini</td>
+<td>기본 설정</td>
+<td>활동·시각·상태 추출과 JSON 적합성</td>
+<td>기준 후보이며 우수성 실측은 없음</td>
+</tr>
+<tr>
+<td>anthropic/claude-haiku-4.5</td>
+<td>대체 선택 후보</td>
+<td>같은 입력의 추출 결과·시간·비용</td>
+<td>공통 입력 실험 필요</td>
+</tr>
+<tr>
+<td>google/gemini-2.5-flash</td>
+<td>대체 선택 후보</td>
+<td>같은 입력의 추출 결과·시간·비용</td>
+<td>공통 입력 실험 필요</td>
+</tr>
+</tbody>
+</table>
 <p>모델 비교표는 현재 설정과 평가 기준을 나타낸다. 동일 입력의 실제 API 비교를 수행하지 않았으므로 정확도·응답 속도·비용의 우열을 결론으로 제시하지 않는다.</p>
 <h3>3.3 구조화 출력과 결정적 검증</h3>
 <p>프롬프트는 활동 목록과 느낀 점을 JSON으로 반환하도록 지시한다. 앱은 코드펜스를 제거하고 JSON 해석을 시도하며, 허용된 분류·상태·시각만 정규화해 저장한다. 문법적으로 올바른 시각이라도 실제 입력에 없던 추측인지는 형식 검사만으로 판정할 수 없으므로 사용자 검토와 직접 수정이 필요하다.</p>
@@ -44,13 +112,158 @@ ul,ol{padding-left:24px}li{margin:4px 0}blockquote{margin:0 0 12px;padding:6px 1
 <p>동기화에서는 읽었던 버전과 서버의 현재 버전을 비교한다. 버전이 다르면 자동으로 덮어쓰지 않고 사용자가 남길 내용을 선택하게 한다. 오프라인 변경은 로컬 대기열에 남고, 재연결 후 전송한다. 제외된 버전은 복구 파일로 보관한다.</p>
 <h2>4. 결과물 제작과 문제 개선사항</h2>
 <h3>4.1 구현 과정에서 확인한 문제</h3>
-<table><thead><tr><th>문제</th><th>원인·영향</th><th>개선 내용</th></tr></thead><tbody><tr><td>AI 처리 중 날짜 변경</td><td>결과 도착 시 선택 날짜를 쓰면 다른 날에 저장될 수 있음</td><td>제출 당시 날짜를 고정해 저장하고 새 입력을 보존</td></tr><tr><td>잘못 정리된 기록의 수정 불편</td><td>삭제 후 다시 입력해야 했음</td><td>제목·날짜·시각·분류·상태를 직접 편집하는 폼 추가</td></tr><tr><td>자정 경유 활동의 시간 잘림</td><td>기존 04시 화면 경계에 맞춘 계산</td><td>23:00~07:00을 8시간으로 계산하고 등록 날짜 유지</td></tr><tr><td>겹친 활동의 통계 혼동</td><td>활동별 합계와 실제 겹친 구간이 섞임</td><td>합산·중복 제외·완료 표시 시간을 구분하고 겹침 표시</td></tr><tr><td>동시 수정의 기록 손실 위험</td><td>나중 요청이 먼저 수정한 내용을 덮어쓸 수 있음</td><td>버전 비교·충돌 선택·복구 백업 적용</td></tr><tr><td>창 닫기·업데이트 중 입력 손실</td><td>작성 중 내용이 메모리에만 남음</td><td>기기 내 초안 보존과 새 버전 적용 절차 추가</td></tr><tr><td>기본 분류로 나누기 어려운 활동</td><td>독서·악기 연습 등이 모두 &quot;기타&quot;로 모임</td><td>사용자 카테고리 추가. 기록은 이름이 아닌 고정 ID로 저장해 이름을 바꿔도 기존 기록에 반영하고, 사용 중인 분류는 삭제 대신 숨김 처리</td></tr><tr><td>진행 중인 활동의 시각 기록</td><td>끝난 뒤 시작·종료 시각을 기억해 다시 입력해야 함</td><td>타이머·포모도로 추가. 시작 시각만 저장해 새로고침·절전 후에도 이어지고, 시작 시각 기반 ID로 두 탭의 중복 저장 방지</td></tr><tr><td>기록하지 않은 시간 파악</td><td>하루 중 빈 구간을 카드 목록에서 알기 어려움</td><td>기록 사이 30분 이상 빈 시간을 표시하고 누르면 그 시각으로 기록 창 열기</td></tr><tr><td>주·월 단위 흐름 파악</td><td>숫자 카드만으로는 요일·날짜별 분포가 보이지 않음</td><td>요일별 막대 차트와 월간 달력 추가. 카테고리 파스텔 색은 차트 색 구분 검사를 통과하지 못해 한 가지 색의 진하기로 표현</td></tr><tr><td>다른 캘린더와의 연결</td><td>기록을 일정 앱에서 볼 수 없음</td><td>선택한 달 기록을 표준 캘린더 파일(.ics)로 내보내기</td></tr><tr><td>화면마다 다른 글자·버튼 크기</td><td>날짜 칸이 화면 밖으로 잘리고 같은 역할의 버튼 높이가 다름</td><td>공통 크기 기준(CSS 변수)을 정해 전체 화면에 적용하고 320px 너비까지 가로 넘침이 없는지 확인</td></tr></tbody></table>
-<h3>4.2 AI 오류에 대한 구체적 대응</h3>
+<table>
+<thead>
+<tr>
+<th>문제</th>
+<th>원인·영향</th>
+<th>개선 내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AI 처리 중 날짜 변경</td>
+<td>결과 도착 시 선택 날짜를 쓰면 다른 날에 저장될 수 있음</td>
+<td>제출 당시 날짜를 고정해 저장하고 새 입력을 보존</td>
+</tr>
+<tr>
+<td>잘못 정리된 기록의 수정 불편</td>
+<td>삭제 후 다시 입력해야 했음</td>
+<td>제목·날짜·시각·분류·상태를 직접 편집하는 폼 추가</td>
+</tr>
+<tr>
+<td>자정 경유 활동의 시간 잘림</td>
+<td>기존 04시 화면 경계에 맞춘 계산</td>
+<td>23:00~07:00을 8시간으로 계산하고 등록 날짜 유지</td>
+</tr>
+<tr>
+<td>겹친 활동의 통계 혼동</td>
+<td>활동별 합계와 실제 겹친 구간이 섞임</td>
+<td>합산·중복 제외·완료 표시 시간을 구분하고 겹침 표시</td>
+</tr>
+<tr>
+<td>동시 수정의 기록 손실 위험</td>
+<td>나중 요청이 먼저 수정한 내용을 덮어쓸 수 있음</td>
+<td>버전 비교·충돌 선택·복구 백업 적용</td>
+</tr>
+<tr>
+<td>창 닫기·업데이트 중 입력 손실</td>
+<td>작성 중 내용이 메모리에만 남음</td>
+<td>기기 내 초안 보존과 새 버전 적용 절차 추가</td>
+</tr>
+<tr>
+<td>기본 분류로 나누기 어려운 활동</td>
+<td>독서·악기 연습 등이 모두 "기타"로 모임</td>
+<td>사용자 카테고리 추가. 기록은 이름이 아닌 고정 ID로 저장해 이름을 바꿔도 기존 기록에 반영하고, 사용 중인 분류는 삭제 대신 숨김 처리</td>
+</tr>
+<tr>
+<td>진행 중인 활동의 시각 기록</td>
+<td>끝난 뒤 시작·종료 시각을 기억해 다시 입력해야 함</td>
+<td>타이머·포모도로 추가. 시작 시각만 저장해 새로고침·절전 후에도 이어지고, 시작 시각 기반 ID로 두 탭의 중복 저장 방지</td>
+</tr>
+<tr>
+<td>기록하지 않은 시간 파악</td>
+<td>하루 중 빈 구간을 카드 목록에서 알기 어려움</td>
+<td>기록 사이 30분 이상 빈 시간을 표시하고 누르면 그 시각으로 기록 창 열기</td>
+</tr>
+<tr>
+<td>주·월 단위 흐름 파악</td>
+<td>숫자 카드만으로는 요일·날짜별 분포가 보이지 않음</td>
+<td>요일별 막대 차트와 월간 달력 추가. 카테고리 파스텔 색은 차트 색 구분 검사를 통과하지 못해 한 가지 색의 진하기로 표현</td>
+</tr>
+<tr>
+<td>다른 캘린더와의 연결</td>
+<td>기록을 일정 앱에서 볼 수 없음</td>
+<td>선택한 달 기록을 표준 캘린더 파일(.ics)로 내보내기</td>
+</tr>
+<tr>
+<td>화면마다 다른 글자·버튼 크기</td>
+<td>날짜 칸이 화면 밖으로 잘리고 같은 역할의 버튼 높이가 다름</td>
+<td>공통 크기 기준(CSS 변수)을 정해 전체 화면에 적용하고 320px 너비까지 가로 넘침이 없는지 확인</td>
+</tr>
+</tbody>
+</table>
+<h3 class="page-start">4.2 AI 오류에 대한 구체적 대응</h3>
 <p>아래는 실제 모델의 오답 실측표가 아니라 응답 검증과 수동 평가에 사용할 오류 시나리오다. 실제 모델명·원문 응답·발생 빈도는 후속 API 평가에서 기록해야 한다.</p>
-<table><thead><tr><th>검증용 입력 또는 응답</th><th>가능한 오류</th><th>현재 대응과 남은 확인</th></tr></thead><tbody><tr><td>“보고서를 끝냈다”</td><td>언급하지 않은 09:00을 임의로 추가</td><td>시각을 추측하지 말라는 프롬프트, 시각 없는 활동 목록, 사용자 직접 수정. 의미 오류의 자동 판정은 미구현</td></tr><tr><td>“9시에 하려다 10시에 시작”</td><td>계획 시각과 실제 시각을 혼동</td><td>실제 수행 시각을 추출하도록 지시. 모델별 원문 응답 비교 필요</td></tr><tr><td>JSON이 아닌 설명문 응답</td><td>기록으로 해석할 수 없음</td><td>방어적 JSON 파싱, 실패 시 오류 안내와 기존 기록·입력 보존</td></tr><tr><td><code>99:99</code> 또는 허용되지 않은 분류</td><td>잘못된 시각·분류 저장</td><td>시각 검증과 분류 정규화, 사용자가 수정 가능</td></tr><tr><td>“23시부터 다음 날 7시까지 수면”</td><td>자정 경유 시간의 잘못된 계산</td><td>AI는 시각을 추출하고 프로그램이 8시간으로 계산. 시간 계산 회귀 테스트 수행</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>검증용 입력 또는 응답</th>
+<th>가능한 오류</th>
+<th>현재 대응과 남은 확인</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>“보고서를 끝냈다”</td>
+<td>언급하지 않은 09:00을 임의로 추가</td>
+<td>시각을 추측하지 말라는 프롬프트, 시각 없는 활동 목록, 사용자 직접 수정. 의미 오류의 자동 판정은 미구현</td>
+</tr>
+<tr>
+<td>“9시에 하려다 10시에 시작”</td>
+<td>계획 시각과 실제 시각을 혼동</td>
+<td>실제 수행 시각을 추출하도록 지시. 모델별 원문 응답 비교 필요</td>
+</tr>
+<tr>
+<td>JSON이 아닌 설명문 응답</td>
+<td>기록으로 해석할 수 없음</td>
+<td>방어적 JSON 파싱, 실패 시 오류 안내와 기존 기록·입력 보존</td>
+</tr>
+<tr>
+<td><code>99:99</code> 또는 허용되지 않은 분류</td>
+<td>잘못된 시각·분류 저장</td>
+<td>시각 검증과 분류 정규화, 사용자가 수정 가능</td>
+</tr>
+<tr>
+<td>“23시부터 다음 날 7시까지 수면”</td>
+<td>자정 경유 시간의 잘못된 계산</td>
+<td>AI는 시각을 추출하고 프로그램이 8시간으로 계산. 시간 계산 회귀 테스트 수행</td>
+</tr>
+</tbody>
+</table>
 <h3>4.3 테스트 결과</h3>
 <p>2026년 12월 3일 기준 자동 테스트 58개가 통과했다. 브라우저 시나리오 10개는 12월 2일 실행 결과다. 이 결과는 소프트웨어 동작 검증이며 AI 추출 정확도의 측정값은 아니다.</p>
-<table><thead><tr><th>검증 구분</th><th>범위</th><th>결과</th></tr></thead><tbody><tr><td>앱 로직 45개</td><td>날짜 고정, 직접 편집·이동, 삭제 취소, 검색, 주간 목표, 시간 경계, 초안, 사용자 카테고리, 타이머·포모도로, 빈 시간, 차트·월간 집계, .ics 형식</td><td>45개 통과</td></tr><tr><td>서버·동기화 9개</td><td>인증, 계정 분리, 삭제 전파, 오프라인 대기, 동시 수정, 로그인 만료, 사용자 카테고리 동기화·ID 검증</td><td>9개 통과</td></tr><tr><td>PWA 4개</td><td>오프라인 화면, 로그인 응답 캐시 방지, 캐시 갱신, 아이콘 규격</td><td>4개 통과</td></tr><tr><td>브라우저 시나리오 10개(12월 2일)</td><td>독립 환경 2개의 동기화·충돌, 오프라인 재실행, 초안 복원, 검색, 업데이트 등</td><td>10개 통과</td></tr><tr><td>화면·목록 검증</td><td>320·360·430·768·1280px, 긴 제목 120개와 50개씩 펼치기</td><td>가로 넘침 없이 확인</td></tr><tr><td>추가 기능 화면 확인(12월 3일)</td><td>Edge 헤드리스, 예시 기록으로 320·390·1280px에서 5개 화면, 빈 시간 → 기록 창, 차트·달력 → 일정 이동, .ics 내용</td><td>가로 넘침·오류 없이 확인</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>검증 구분</th>
+<th>범위</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>앱 로직 45개</td>
+<td>날짜 고정, 직접 편집·이동, 삭제 취소, 검색, 주간 목표, 시간 경계, 초안, 사용자 카테고리, 타이머·포모도로, 빈 시간, 차트·월간 집계, .ics 형식</td>
+<td>45개 통과</td>
+</tr>
+<tr>
+<td>서버·동기화 9개</td>
+<td>인증, 계정 분리, 삭제 전파, 오프라인 대기, 동시 수정, 로그인 만료, 사용자 카테고리 동기화·ID 검증</td>
+<td>9개 통과</td>
+</tr>
+<tr>
+<td>PWA 4개</td>
+<td>오프라인 화면, 로그인 응답 캐시 방지, 캐시 갱신, 아이콘 규격</td>
+<td>4개 통과</td>
+</tr>
+<tr>
+<td>브라우저 시나리오 10개(12월 2일)</td>
+<td>독립 환경 2개의 동기화·충돌, 오프라인 재실행, 초안 복원, 검색, 업데이트 등</td>
+<td>10개 통과</td>
+</tr>
+<tr>
+<td>화면·목록 검증</td>
+<td>320·360·430·768·1280px, 긴 제목 120개와 50개씩 펼치기</td>
+<td>가로 넘침 없이 확인</td>
+</tr>
+<tr>
+<td>추가 기능 화면 확인(12월 3일)</td>
+<td>Edge 헤드리스, 예시 기록으로 320·390·1280px에서 5개 화면, 빈 시간 → 기록 창, 차트·달력 → 일정 이동, .ics 내용</td>
+<td>가로 넘침·오류 없이 확인</td>
+</tr>
+</tbody>
+</table>
 <p>브라우저 시나리오 검증은 Chrome 158.0.8127.88의 분리된 컨텍스트와 로컬 가상 계정·메모리 SQLite를 사용했다. 12월 3일 추가 기능은 이 시나리오 검증을 다시 실행하지 않았고 자동 테스트와 화면 확인으로 검증했다. 실제 iPhone·Android 설치, 실제 로그인 계정의 휴대폰·PC 최종 확인, 타이머 알림음의 실기기 재생, .ics 파일의 실제 캘린더 앱 가져오기는 확인하지 않았다. 테스트에는 유료 AI 호출을 넣지 않았다.</p>
 <h3>4.4 산출물과 증거</h3>
 <p>핵심 산출물은 PRD, 앱 소스, DB 마이그레이션, 자동 테스트, 브라우저 검증 보고서, 화면 증거와 배포 URL이다. 저장소의 <code>SUBMISSION.md</code>에는 요구사항별 구현 연결표와 5분 시연 순서를 정리했다. <code>evidence/browser-report.json</code>에는 브라우저 검증 결과를 보관했다.</p>
