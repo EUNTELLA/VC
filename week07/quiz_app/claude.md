@@ -158,6 +158,51 @@ data-manager.js 분리 + 자동 저장 + 통계 대시보드/프로필 편집) �
         정답률). 닉네임으로만 식별하므로 동일한 닉네임을 쓰는 다른
         플레이가 섞여 집계될 수 있다는 한계가 있음(로그인 시스템
         없음).
+- [x] Step 5 — `../../week08/상식퀴즈게임_클로드코드_5단계_데이터관리_프롬프트.md`
+      기준 데이터 관리 고도화. 4-6단계를 대체·확장한다.
+      - `LocalDataManager`를 객체에서 **클래스**로 바꾸고 전역
+        인스턴스 `dataManager`로만 접근한다. `script.js`에는
+        `localStorage` 직접 호출이 없다.
+      - 저장 키: `quizMaster.history`(상세 게임 기록 최근 100판,
+        오래된 순), `quizMaster.profile`(이름·아바타·누적 점수·XP·
+        가입일), 순위표는 **기존 키 `week07_quiz_rankings`를 그대로
+        유지**한다(프롬프트는 `quizMaster.rankings`라고 적었지만, 이미
+        저장된 학생 기록과 선생님 모드 내보내기가 이 키를 쓴다).
+      - 하위 호환: history가 비어 있으면 통계는 rankings로 집계한다.
+        그때 없는 항목은 0으로 표시하고 안내 문구를 띄운다. 첫 새
+        게임을 저장할 때 기존 rankings를 history 앞에 채워 넣어
+        통계가 이어지게 한다. 첫 실행 시 프로필은 옛
+        `week07_quiz_profile` 닉네임과 rankings 점수 합계로 만든다.
+      - 손상된 JSON은 기본값으로 덮어써 복구한다.
+        `QuotaExceededError`가 나면 history를 오래된 것부터 지우고
+        재시도한다(rankings는 지우지 않음).
+      - XP = 누적 총점 ÷ 10(버림), 레벨 = XP ÷ 100(버림) + 1.
+        누적 총점은 프로필의 `lifetimePoints`에 쌓는다. 그래서
+        100판 제한으로 history가 잘려도 레벨이 내려가지 않는다.
+      - 상단 내비게이션(퀴즈 마스터 / 순위표·통계·프로필·선생님)과
+        모달을 추가했다. 기존 overlay 화면은 모두 모달로 바뀌었다.
+        모달은 X·바깥 클릭·Esc로 닫힌다. 스피드 퀴즈 도중 열면
+        타이머가 멈추고, 모달끼리 전환할 때도 멈춘 상태를 유지한다.
+      - 순위표: 필터 [모드][기간: 전체/주간(최근 7일)/일일(오늘)]
+        [카테고리], 상위 10개, 🥇🥈🥉, 개인 최고 기록. 프롬프트의
+        필터 2개에 **모드 필터를 더했다**. 모드마다 문제 수가 달라
+        점수를 비교할 수 없다는 4-4단계 결정을 유지하기 위해서다.
+        카테고리 필터는 카테고리별 모드에서만 켜진다.
+      - 결과 화면: 점수/정답 개수/정답률 카드 3개, "한국사 9/10"
+        목록, [다시 시작][결과 공유(클립보드)][순위 확인]. 정답률
+        90% 이상이거나 10연속 정답이면 "업적 달성!" 토스트를 띄운다.
+        예전의 결과 화면 인라인 순위표는 순위표 모달로 옮겼다.
+      - 프로필: 이름(기본 "Player", 최대 10자), 이모지 아바타 10종
+        (5×2), 요약 통계, [저장][데이터 백업(JSON 다운로드)]
+        [데이터 복원][초기화(confirm)]. 초기화는 선생님 모드 데이터를
+        지우지 않는다.
+      - 데모용 샘플 데이터: 프로필 모달 "샘플 데이터 불러오기"
+        (`sample-data.js`의 `createSampleBackup()`). 실제 `QUESTIONS`와
+        `ScoreManager` 규칙으로 15판을 시뮬레이션한다(시드 고정이라
+        매번 같은 결과, 뒤로 갈수록 정답률 상승, 일부는 다른 플레이어).
+        날짜는 **불러오는 날 기준 최근 14일**로 찍어 주간/일일 필터가
+        항상 채워진다. 백업 형식으로 만들어 `restoreBackup()`으로
+        넣으므로 기존 기록을 대체한다(confirm으로 확인).
 
 ## Tech stack
 순수 HTML/CSS/JS, 4개 파일로 분리(`index.html`/`style.css`/
@@ -175,13 +220,14 @@ data-manager.js 분리 + 자동 저장 + 통계 대시보드/프로필 편집) �
   `.correct`/`.incorrect` 클래스를 토글해 정/오답을 색으로 구분한다.
   난이도 배지는 `.difficulty-easy`/`.difficulty-medium`/
   `.difficulty-hard`로 색 구분.
-- `data-manager.js` — `LocalDataManager` 객체. `localStorage` 읽기·
-  쓰기를 전담하고(`week07_quiz_rankings`/`week07_quiz_profile`),
-  게임 결과 자동 저장(`recordGameResult`, 최근 100판만 유지),
-  순위표(`getLeaderboard`)·통계 대시보드(`getStatsOverview`,
-  `getRecentGames`)·프로필(`getProfile`/`saveProfile`/
-  `getPersonalStats`)용 메서드를 제공한다. `script.js`와 앞으로
-  추가될 화면은 이 객체를 통해서만 저장 데이터에 접근해야 한다.
+- `data-manager.js` — `LocalDataManager` 클래스와 전역 인스턴스
+  `dataManager`. `localStorage` 읽기·쓰기를 전담한다:
+  `saveGameResult`/`getStatistics`/`getLeaderboard(period, {mode,
+  category})`/`getPersonalBest`/`getProfile`/`saveProfile`/
+  `getLevelInfo`/`createBackup`/`restoreBackup`/`clearAllData`, 그리고
+  선생님 모드용 `getTeacher*`/`saveTeacherRecords` 등. `script.js`와
+  앞으로 추가될 화면은 이 인스턴스를 통해서만 저장 데이터에
+  접근해야 한다.
 - `script.js` — `QUESTIONS` 데이터(40문제, `difficulty`/`hint` 포함),
   게임모드·카테고리 선택 UI, 퀴즈 진행 로직(힌트, 스피드 모드 타이머
   일시정지/재개), 점수 계산을 전담하는 `ScoreManager`/`SCORE_RULES`,

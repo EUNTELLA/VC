@@ -516,7 +516,8 @@ const nextBtn = document.getElementById("next-btn");
 const resultScreenEl = document.getElementById("result-screen");
 const resultModeEl = document.getElementById("result-mode");
 const resultPointsEl = document.getElementById("result-points");
-const resultScoreEl = document.getElementById("result-score");
+const resultCorrectEl = document.getElementById("result-correct");
+const resultAccuracyEl = document.getElementById("result-accuracy");
 const resultTimeEl = document.getElementById("result-time");
 const resultGradeEl = document.getElementById("result-grade");
 const resultSummaryEl = document.getElementById("result-summary");
@@ -524,31 +525,72 @@ const categoryBreakdownEl = document.getElementById("category-breakdown");
 const reviewSectionEl = document.getElementById("review-section");
 const reviewListEl = document.getElementById("review-list");
 const saveNoticeEl = document.getElementById("save-notice");
-const leaderboardEls = {
-  full: document.getElementById("leaderboard-full"),
-  category: document.getElementById("leaderboard-category"),
-  speed: document.getElementById("leaderboard-speed"),
-};
-const replayBtn = document.getElementById("replay-btn");
+const restartBtn = document.getElementById("restart-btn");
+const shareBtn = document.getElementById("share-btn");
+const rankCheckBtn = document.getElementById("rank-check-btn");
+const toastEl = document.getElementById("toast");
+
+const leaderboardBtn = document.getElementById("leaderboard-btn");
+const leaderboardModalEl = document.getElementById("leaderboard-modal");
+const lbModeSelect = document.getElementById("lb-mode");
+const lbPeriodSelect = document.getElementById("lb-period");
+const lbCategorySelect = document.getElementById("lb-category");
+const lbBodyEl = document.getElementById("lb-body");
+const lbEmptyEl = document.getElementById("lb-empty");
+const personalBestTitleEl = document.getElementById("personal-best-title");
+const personalBestEl = document.getElementById("personal-best");
 
 const statsBtn = document.getElementById("stats-btn");
-const statsScreenEl = document.getElementById("stats-screen");
-const statsOverallEl = document.getElementById("stats-overall");
-const statsBestListEl = document.getElementById("stats-best-list");
-const statsCategoryListEl = document.getElementById("stats-category-list");
-const statsRecentListEl = document.getElementById("stats-recent-list");
-const statsBackBtn = document.getElementById("stats-back-btn");
+const statsModalEl = document.getElementById("stats-modal");
+const statsLegacyNoteEl = document.getElementById("stats-legacy-note");
+const statsTilesEl = document.getElementById("stats-tiles");
+const statsLevelEl = document.getElementById("stats-level");
+const statsXpEl = document.getElementById("stats-xp");
+const statsXpBarEl = document.getElementById("stats-xp-bar");
+const statsXpNextEl = document.getElementById("stats-xp-next");
+const statsCategoryBarsEl = document.getElementById("stats-category-bars");
+const statsDifficultyBarsEl = document.getElementById("stats-difficulty-bars");
+const statsTrendEl = document.getElementById("stats-trend");
+const statsTrendEmptyEl = document.getElementById("stats-trend-empty");
 
 const profileBtn = document.getElementById("profile-btn");
-const profileScreenEl = document.getElementById("profile-screen");
+const profileModalEl = document.getElementById("profile-modal");
+const profileAvatarPreviewEl = document.getElementById("profile-avatar-preview");
 const profileNameInput = document.getElementById("profile-name-input");
+const profileMetaEl = document.getElementById("profile-meta");
+const avatarGridEl = document.getElementById("avatar-grid");
+const profileSummaryEl = document.getElementById("profile-summary");
 const profileSaveBtn = document.getElementById("profile-save-btn");
-const profileSavedMsgEl = document.getElementById("profile-saved-msg");
-const profileStatsOverallEl = document.getElementById("profile-stats-overall");
-const profileStatsCategoryListEl = document.getElementById("profile-stats-category-list");
-const profileBackBtn = document.getElementById("profile-back-btn");
+const backupBtn = document.getElementById("backup-btn");
+const restoreBtn = document.getElementById("restore-btn");
+const restoreInput = document.getElementById("restore-input");
+const resetBtn = document.getElementById("reset-btn");
+const sampleDataBtn = document.getElementById("sample-data-btn");
+const profileMsgEl = document.getElementById("profile-msg");
 
-// 게임 결과 저장/통계 집계는 모두 data-manager.js의 LocalDataManager를
+const teacherBtn = document.getElementById("teacher-btn");
+const teacherPinModalEl = document.getElementById("teacher-pin-modal");
+const teacherPinInput = document.getElementById("teacher-pin-input");
+const teacherPinSubmitBtn = document.getElementById("teacher-pin-submit-btn");
+const teacherPinErrorEl = document.getElementById("teacher-pin-error");
+const teacherModalEl = document.getElementById("teacher-modal");
+const teacherSummaryEl = document.getElementById("teacher-summary");
+const teacherTabsEl = document.getElementById("teacher-tabs");
+const teacherPanelEls = {
+  import: document.getElementById("teacher-import"),
+  roster: document.getElementById("teacher-roster"),
+  compare: document.getElementById("teacher-compare"),
+  report: document.getElementById("teacher-report"),
+};
+
+const modalEls = [leaderboardModalEl, statsModalEl, profileModalEl, teacherPinModalEl, teacherModalEl];
+
+const MEDALS = ["🥇", "🥈", "🥉"];
+const TOAST_DURATION_MS = 2500;
+const ACHIEVEMENT_ACCURACY_PERCENT = 90;
+const ACHIEVEMENT_COMBO = 10;
+
+// 게임 결과 저장/통계 집계는 모두 data-manager.js의 dataManager를
 // 통해서만 이루어진다 — script.js는 localStorage를 직접 건드리지 않는다.
 
 // 점수 구간별 등급 문구. 백분율(0~100) 기준.
@@ -622,10 +664,8 @@ let maxStreakThisGame = 0;
 // re-deriving anything.
 const answers = [];
 
-// 통계/프로필 화면은 퀴즈 진행 중에도 헤더에서 바로 열 수 있다. 어느
-// 화면에서 열었는지 기억해뒀다가 "닫기"를 누르면 그 화면으로 복귀한다.
-let returnScreenEl = null;
 let speedTimerPaused = false;
+let lastShareText = "";
 
 modeGridEl.addEventListener("click", (event) => {
   const card = event.target.closest(".mode-card");
@@ -737,8 +777,8 @@ function renderQuestion() {
   }
 }
 
-// renderQuestion()이 새 문제마다 처음 호출하고, 통계/프로필 화면에서
-// 돌아올 때 resumeSpeedTimerIfNeeded()가 남은 시간 그대로 재호출한다.
+// renderQuestion()이 새 문제마다 처음 호출하고, 모달을 닫을 때
+// resumeSpeedTimerIfNeeded()가 남은 시간 그대로 재호출한다.
 function startSpeedCountdown() {
   clearInterval(timerInterval);
   timerInterval = setInterval(() => {
@@ -853,19 +893,60 @@ nextBtn.addEventListener("click", () => {
   }
 });
 
+function computeDifficultyBreakdown(answerList) {
+  const byDifficulty = {};
+  for (const answer of answerList) {
+    const { difficulty } = QUESTIONS.find((q) => q.id === answer.id);
+    if (!byDifficulty[difficulty]) byDifficulty[difficulty] = { correct: 0, total: 0 };
+    byDifficulty[difficulty].total += 1;
+    if (answer.correct) byDifficulty[difficulty].correct += 1;
+  }
+  return byDifficulty;
+}
+
+function formatDate(timestamp) {
+  return timestamp ? new Date(timestamp).toLocaleDateString("ko-KR") : "-";
+}
+
+function formatDateTime(timestamp) {
+  return timestamp ? new Date(timestamp).toLocaleString("ko-KR") : "-";
+}
+
+function modeDescription(mode, category) {
+  return mode === "category" && category
+    ? `${GAME_MODE_LABELS[mode]} (${CATEGORY_LABELS[category]})`
+    : GAME_MODE_LABELS[mode];
+}
+
+let toastTimeout = null;
+
+function showToast(message) {
+  clearTimeout(toastTimeout);
+  toastEl.textContent = message;
+  toastEl.classList.remove("hidden");
+  toastTimeout = setTimeout(() => toastEl.classList.add("hidden"), TOAST_DURATION_MS);
+}
+
+function earnedAchievements({ percent, total, maxCombo }) {
+  const achievements = [];
+  if (total > 0 && percent === 100) achievements.push("만점 💯");
+  else if (percent >= ACHIEVEMENT_ACCURACY_PERCENT) achievements.push(`정답률 ${ACHIEVEMENT_ACCURACY_PERCENT}% 이상 🎯`);
+  if (maxCombo >= ACHIEVEMENT_COMBO) achievements.push(`${ACHIEVEMENT_COMBO}연속 정답 🔥`);
+  return achievements;
+}
+
 function showResultScreen() {
   const total = answers.length;
-  const score = answers.filter((a) => a.correct).length;
-  const percent = total === 0 ? 0 : Math.round((score / total) * 100);
+  const correct = answers.filter((a) => a.correct).length;
+  const percent = total === 0 ? 0 : Math.round((correct / total) * 100);
+  const elapsedMs = Date.now() - quizStartTime;
 
-  resultModeEl.textContent =
-    selectedGameMode === "category"
-      ? `모드: ${GAME_MODE_LABELS[selectedGameMode]} (${CATEGORY_LABELS[selectedCategory]})`
-      : `모드: ${GAME_MODE_LABELS[selectedGameMode]}`;
-  resultPointsEl.textContent = `게임 점수: ${ScoreManager.total}점`;
-  resultScoreEl.textContent = `총점: ${score} / ${total} (${percent}%)`;
-  resultTimeEl.textContent = `소요시간: ${formatElapsed(Date.now() - quizStartTime)}`;
+  resultModeEl.textContent = `모드: ${modeDescription(selectedGameMode, selectedCategory)}`;
+  resultPointsEl.textContent = `${ScoreManager.total}점`;
+  resultCorrectEl.textContent = `${correct} / ${total}`;
+  resultAccuracyEl.textContent = `${percent}%`;
   resultGradeEl.textContent = gradeMessage(percent);
+  resultTimeEl.textContent = `소요시간: ${formatElapsed(elapsedMs)}`;
 
   const totalTimeBonus = answers.reduce((sum, a) => sum + (a.timeBonus || 0), 0);
   const hintUsedCount = answers.filter((a) => a.hintUsed).length;
@@ -899,59 +980,41 @@ function showResultScreen() {
   categoryBreakdownEl.innerHTML = "";
   for (const [category, stats] of Object.entries(byCategory)) {
     const li = document.createElement("li");
-    li.textContent = `${CATEGORY_LABELS[category]}: ${stats.correct} / ${stats.total}`;
+    li.textContent = `${CATEGORY_LABELS[category]} ${stats.correct}/${stats.total}`;
     categoryBreakdownEl.appendChild(li);
   }
 
-  // 게임이 끝나는 즉시 자동 저장한다 — 이름 입력을 따로 받지 않고
-  // 프로필에 저장된 닉네임(없으면 "익명")을 사용한다. 닉네임은
-  // 프로필 화면에서 바꿀 수 있다.
-  const profileName = LocalDataManager.getProfile().name || "익명";
-  LocalDataManager.recordGameResult({
-    name: profileName,
-    score,
-    total,
-    points: ScoreManager.total,
+  // 게임이 끝나는 즉시 프로필 이름으로 자동 저장한다 — 이름은 프로필에서 변경.
+  const record = dataManager.saveGameResult({
     mode: selectedGameMode,
     category: selectedCategory,
+    points: ScoreManager.total,
+    correct,
+    total,
+    elapsedMs,
+    maxCombo: maxStreakThisGame,
+    hintCount: hintUsedCount,
+    difficultyBreakdown: computeDifficultyBreakdown(answers),
     categoryBreakdown: byCategory,
   });
-  saveNoticeEl.textContent = `"${profileName}" 님으로 결과가 자동 저장되었습니다. (닉네임은 프로필에서 변경 가능)`;
-  renderLeaderboard();
+  saveNoticeEl.textContent = `"${record.name}" 님으로 결과가 자동 저장되었습니다. (이름은 프로필에서 변경 가능)`;
+
+  const categoryShareText = Object.entries(byCategory)
+    .map(([category, stats]) => `${CATEGORY_LABELS[category]} ${stats.correct}/${stats.total}`)
+    .join(" · ");
+  lastShareText = [
+    `[퀴즈 마스터] ${modeDescription(selectedGameMode, selectedCategory)}`,
+    `점수 ${ScoreManager.total}점 · 정답 ${correct}/${total} (${percent}%) · ${formatElapsed(elapsedMs)}`,
+    categoryShareText,
+  ].join("\n");
 
   resultScreenEl.classList.remove("hidden");
+
+  const achievements = earnedAchievements({ percent, total, maxCombo: maxStreakThisGame });
+  if (achievements.length > 0) showToast(`🏆 업적 달성! ${achievements.join(" · ")}`);
 }
 
-function renderLeaderboard() {
-  for (const mode of ["full", "category", "speed"]) {
-    const listEl = leaderboardEls[mode];
-    listEl.innerHTML = "";
-
-    const modeRankings = LocalDataManager.getLeaderboard(mode);
-
-    if (modeRankings.length === 0) {
-      const li = document.createElement("li");
-      li.className = "leaderboard-empty";
-      li.textContent = "아직 기록이 없습니다.";
-      listEl.appendChild(li);
-      continue;
-    }
-
-    for (const record of modeRankings) {
-      const li = document.createElement("li");
-      const pointsLabel =
-        typeof record.points === "number" ? `${record.points}점 · ` : "";
-      const categoryLabel =
-        mode === "category" && record.category
-          ? `[${CATEGORY_LABELS[record.category]}] `
-          : "";
-      li.textContent = `${categoryLabel}${record.name} — ${pointsLabel}${record.score} / ${record.total}`;
-      listEl.appendChild(li);
-    }
-  }
-}
-
-replayBtn.addEventListener("click", () => {
+restartBtn.addEventListener("click", () => {
   clearInterval(timerInterval);
   selectedGameMode = null;
   selectedCategory = null;
@@ -968,192 +1031,343 @@ replayBtn.addEventListener("click", () => {
   startScreenEl.classList.remove("hidden");
 });
 
-function renderStatsDashboard() {
-  const stats = LocalDataManager.getStatsOverview();
-  const overallPercent =
-    stats.totalQuestions === 0
-      ? 0
-      : Math.round((stats.totalCorrect / stats.totalQuestions) * 100);
-  statsOverallEl.textContent = `총 플레이 ${stats.totalGames}회 · 전체 평균 정답률 ${overallPercent}%`;
-
-  statsBestListEl.innerHTML = "";
-  for (const mode of ["full", "category", "speed"]) {
-    const best = stats.bestPointsByMode[mode];
-    const li = document.createElement("li");
-    li.textContent =
-      best === undefined
-        ? `${GAME_MODE_LABELS[mode]}: 기록 없음`
-        : `${GAME_MODE_LABELS[mode]}: 최고 ${best}점`;
-    statsBestListEl.appendChild(li);
-  }
-
-  statsCategoryListEl.innerHTML = "";
-  for (const category of Object.keys(CATEGORY_LABELS)) {
-    const catStats = stats.categoryStats[category];
-    const li = document.createElement("li");
-    li.textContent = !catStats || catStats.total === 0
-      ? `${CATEGORY_LABELS[category]}: 기록 없음`
-      : `${CATEGORY_LABELS[category]}: ${catStats.correct} / ${catStats.total} (${Math.round((catStats.correct / catStats.total) * 100)}%)`;
-    statsCategoryListEl.appendChild(li);
-  }
-
-  statsRecentListEl.innerHTML = "";
-  const recentGames = LocalDataManager.getRecentGames(10);
-  if (recentGames.length === 0) {
-    const li = document.createElement("li");
-    li.className = "leaderboard-empty";
-    li.textContent = "아직 플레이 기록이 없습니다.";
-    statsRecentListEl.appendChild(li);
-  } else {
-    for (const record of recentGames) {
-      const li = document.createElement("li");
-      const dateLabel = record.playedAt
-        ? new Date(record.playedAt).toLocaleString("ko-KR")
-        : "";
-      const pointsLabel = typeof record.points === "number" ? `${record.points}점 · ` : "";
-      li.textContent = `${dateLabel} · ${GAME_MODE_LABELS[LocalDataManager.inferMode(record)]} · ${record.name} · ${pointsLabel}${record.score} / ${record.total}`;
-      statsRecentListEl.appendChild(li);
-    }
-  }
-}
-
-function renderProfileCategoryList(listEl, categoryStats) {
-  listEl.innerHTML = "";
-  for (const category of Object.keys(CATEGORY_LABELS)) {
-    const catStats = categoryStats[category];
-    const li = document.createElement("li");
-    li.textContent = !catStats || catStats.total === 0
-      ? `${CATEGORY_LABELS[category]}: 기록 없음`
-      : `${CATEGORY_LABELS[category]}: ${catStats.correct} / ${catStats.total} (${Math.round((catStats.correct / catStats.total) * 100)}%)`;
-    listEl.appendChild(li);
-  }
-}
-
-function renderProfileStats(name) {
-  if (!name) {
-    profileStatsOverallEl.textContent = "닉네임을 저장하면 내 전적을 볼 수 있습니다.";
-    profileStatsCategoryListEl.innerHTML = "";
+shareBtn.addEventListener("click", () => {
+  if (!navigator.clipboard) {
+    showToast("이 브라우저에서는 복사를 지원하지 않습니다");
     return;
   }
-  const stats = LocalDataManager.getPersonalStats(name);
-  const overallPercent =
-    stats.totalQuestions === 0
-      ? 0
-      : Math.round((stats.totalCorrect / stats.totalQuestions) * 100);
-  profileStatsOverallEl.textContent = `"${name}" 님의 플레이 ${stats.totalGames}회 · 평균 정답률 ${overallPercent}%`;
-  renderProfileCategoryList(profileStatsCategoryListEl, stats.categoryStats);
-}
-
-function renderProfileScreen() {
-  const profile = LocalDataManager.getProfile();
-  profileNameInput.value = profile.name;
-  profileSavedMsgEl.classList.add("hidden");
-  renderProfileStats(profile.name);
-}
-
-profileSaveBtn.addEventListener("click", () => {
-  const profile = LocalDataManager.saveProfile(profileNameInput.value);
-  profileNameInput.value = profile.name;
-  profileSavedMsgEl.classList.remove("hidden");
-  renderProfileStats(profile.name);
+  navigator.clipboard
+    .writeText(lastShareText)
+    .then(() => showToast("결과가 복사되었습니다"))
+    .catch(() => showToast("복사하지 못했습니다. 다시 시도해 주세요"));
 });
 
-// 통계/프로필은 헤더 버튼으로 어느 화면에서든 열 수 있다(퀴즈 진행
-// 중에도 접근 가능). 어느 화면에서 열었는지 기억해뒀다가 "닫기"를
-// 누르면 그 화면으로 돌아가고, 스피드 퀴즈 도중이었다면 남은 시간
-// 그대로 타이머를 이어서 재개한다.
-function currentVisibleScreen() {
-  for (const el of [startScreenEl, quizScreenEl, resultScreenEl]) {
-    if (!el.classList.contains("hidden")) return el;
-  }
-  return startScreenEl;
+rankCheckBtn.addEventListener("click", () => openLeaderboard(selectedGameMode, selectedCategory));
+
+// ---- Modals ----
+
+// 모달은 게임 화면 위에 뜬다. 스피드 퀴즈 도중 열면 카운트다운을 멈추고,
+// 닫으면 남은 시간부터 이어서 진행한다(startSpeedCountdown() 재사용).
+function openModalEl() {
+  return modalEls.find((el) => !el.classList.contains("hidden")) || null;
 }
 
 function pauseSpeedTimerIfNeeded() {
-  if (isSpeedMode && currentVisibleScreen() === quizScreenEl && !answered) {
+  if (isSpeedMode && !quizScreenEl.classList.contains("hidden") && !answered) {
     clearInterval(timerInterval);
     speedTimerPaused = true;
   }
 }
 
 function resumeSpeedTimerIfNeeded() {
-  if (speedTimerPaused && returnScreenEl === quizScreenEl && !answered) {
-    startSpeedCountdown();
-  }
+  if (speedTimerPaused && !answered) startSpeedCountdown();
   speedTimerPaused = false;
 }
 
-// Header screens (stats/profile/teacher) can be opened from one another, so
-// switching between them must keep the original game screen as the return
-// target instead of overwriting it with another header screen.
-function overlayScreens() {
-  return [statsScreenEl, profileScreenEl, teacherPinScreenEl, teacherScreenEl];
+// Switching from one modal to another (e.g. teacher PIN → teacher screen)
+// keeps the timer paused instead of resuming it in between.
+function openModal(modalEl) {
+  const current = openModalEl();
+  if (current) current.classList.add("hidden");
+  else pauseSpeedTimerIfNeeded();
+  modalEl.classList.remove("hidden");
+  document.body.classList.add("modal-open");
 }
 
-function openOverlayScreen(screenEl) {
-  const openOverlay = overlayScreens().find((el) => !el.classList.contains("hidden"));
-  if (openOverlay) {
-    openOverlay.classList.add("hidden");
-  } else {
-    returnScreenEl = currentVisibleScreen();
-    pauseSpeedTimerIfNeeded();
-    returnScreenEl.classList.add("hidden");
-  }
-  screenEl.classList.remove("hidden");
-}
-
-function closeOverlayScreen(screenEl) {
-  screenEl.classList.add("hidden");
-  returnScreenEl.classList.remove("hidden");
+function closeModal() {
+  const current = openModalEl();
+  if (!current) return;
+  current.classList.add("hidden");
+  document.body.classList.remove("modal-open");
   resumeSpeedTimerIfNeeded();
+}
+
+for (const modalEl of modalEls) {
+  modalEl.addEventListener("click", (event) => {
+    if (event.target === modalEl || event.target.closest(".modal-close")) closeModal();
+  });
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeModal();
+});
+
+// ---- Leaderboard ----
+
+function renderLeaderboard() {
+  const mode = lbModeSelect.value;
+  const isCategoryMode = mode === "category";
+  lbCategorySelect.disabled = !isCategoryMode;
+  const category = isCategoryMode ? lbCategorySelect.value : "all";
+  const entries = dataManager.getLeaderboard(lbPeriodSelect.value, { mode, category });
+
+  lbBodyEl.innerHTML = "";
+  entries.forEach((entry, index) => {
+    const row = document.createElement("tr");
+    if (index < MEDALS.length) row.className = "top-rank";
+    const playerLabel =
+      isCategoryMode && category === "all" && entry.category
+        ? `[${CATEGORY_LABELS[entry.category]}] ${entry.name}`
+        : entry.name;
+    const cells = [
+      MEDALS[index] || String(index + 1),
+      playerLabel,
+      `${entry.points}점`,
+      `${entry.accuracy}%`,
+      formatDate(entry.playedAt),
+    ];
+    for (const text of cells) {
+      const cell = document.createElement("td");
+      cell.textContent = text;
+      row.appendChild(cell);
+    }
+    lbBodyEl.appendChild(row);
+  });
+  lbEmptyEl.classList.toggle("hidden", entries.length > 0);
+
+  const best = dataManager.getPersonalBest(mode);
+  personalBestTitleEl.textContent = `개인 최고 기록 (${GAME_MODE_LABELS[mode]})`;
+  personalBestEl.textContent = best
+    ? `${best.name} · ${best.points}점 · ${best.correct}/${best.total} (${best.accuracy}%) · ${formatDate(best.playedAt)}`
+    : "아직 기록이 없습니다";
+}
+
+function openLeaderboard(mode, category) {
+  if (mode) lbModeSelect.value = mode;
+  if (category) lbCategorySelect.value = category;
+  renderLeaderboard();
+  openModal(leaderboardModalEl);
+}
+
+for (const select of [lbModeSelect, lbPeriodSelect, lbCategorySelect]) {
+  select.addEventListener("change", renderLeaderboard);
+}
+
+leaderboardBtn.addEventListener("click", () => openLeaderboard());
+
+// ---- Stats dashboard ----
+
+function renderStatTiles(containerEl, tiles) {
+  containerEl.innerHTML = "";
+  for (const [label, value] of tiles) {
+    const tile = document.createElement("div");
+    tile.className = "stat-tile";
+    const valueEl = document.createElement("span");
+    valueEl.className = "stat-tile-value";
+    valueEl.textContent = value;
+    const labelEl = document.createElement("span");
+    labelEl.className = "stat-tile-label";
+    labelEl.textContent = label;
+    tile.append(valueEl, labelEl);
+    containerEl.appendChild(tile);
+  }
+}
+
+// labels: { key: 한국어 라벨 }. 기록이 없는 항목도 0% · 0/0으로 표시한다.
+function renderBarList(listEl, labels, statsByKey) {
+  listEl.innerHTML = "";
+  for (const [key, label] of Object.entries(labels)) {
+    const { correct = 0, total = 0, accuracy = 0 } = statsByKey[key] || {};
+    const li = document.createElement("li");
+    li.className = "bar-item";
+    li.innerHTML = `
+      <div class="bar-row">
+        <span class="bar-label"></span>
+        <div class="bar-track"><div class="bar-fill"></div></div>
+        <span class="bar-value"></span>
+      </div>
+      <p class="bar-detail"></p>
+    `;
+    li.querySelector(".bar-label").textContent = label;
+    li.querySelector(".bar-fill").style.width = `${accuracy}%`;
+    li.querySelector(".bar-value").textContent = `${accuracy}%`;
+    li.querySelector(".bar-detail").textContent = `${correct}/${total}`;
+    listEl.appendChild(li);
+  }
+}
+
+function renderTrendChart(games) {
+  statsTrendEl.innerHTML = "";
+  statsTrendEmptyEl.classList.toggle("hidden", games.length > 0);
+  statsTrendEl.classList.toggle("hidden", games.length === 0);
+  const maxPoints = Math.max(1, ...games.map((game) => game.points || 0));
+  for (const game of games) {
+    const column = document.createElement("div");
+    column.className = "trend-column";
+    const bar = document.createElement("div");
+    bar.className = "trend-bar";
+    bar.tabIndex = 0;
+    bar.style.height = `${Math.round(((game.points || 0) / maxPoints) * 100)}%`;
+    const tip = `${game.points || 0}점 · ${formatDate(game.playedAt)}`;
+    bar.dataset.tip = tip;
+    bar.setAttribute("aria-label", tip);
+    column.appendChild(bar);
+    statsTrendEl.appendChild(column);
+  }
+}
+
+function renderStatsDashboard() {
+  const stats = dataManager.getStatistics();
+  statsLegacyNoteEl.classList.toggle("hidden", !stats.isLegacy || stats.totalGames === 0);
+
+  renderStatTiles(statsTilesEl, [
+    ["총 게임 수", `${stats.totalGames}회`],
+    ["총 점수", `${stats.totalPoints}점`],
+    ["평균 점수", `${stats.averagePoints}점`],
+    ["총 문제 수", `${stats.totalQuestions}개`],
+    ["정답 수", `${stats.totalCorrect}개`],
+    ["평균 정답률", `${stats.accuracy}%`],
+  ]);
+
+  statsLevelEl.textContent = `Lv.${stats.level}`;
+  statsXpEl.textContent = `${stats.xp} XP`;
+  statsXpBarEl.style.width = `${Math.round((stats.xpIntoLevel / stats.xpPerLevel) * 100)}%`;
+  statsXpNextEl.textContent = `다음 레벨까지 ${stats.xpToNextLevel} XP (${stats.xpIntoLevel}/${stats.xpPerLevel})`;
+
+  renderBarList(statsCategoryBarsEl, CATEGORY_LABELS, stats.categoryStats);
+  renderBarList(statsDifficultyBarsEl, DIFFICULTY_LABELS, stats.difficultyStats);
+  renderTrendChart(stats.recentGames);
 }
 
 statsBtn.addEventListener("click", () => {
   renderStatsDashboard();
-  openOverlayScreen(statsScreenEl);
+  openModal(statsModalEl);
 });
 
-statsBackBtn.addEventListener("click", () => closeOverlayScreen(statsScreenEl));
+// ---- Profile ----
+
+// 아바타는 이미지 없이 이모지만 쓴다. 5열 2행 격자로 배치.
+const AVATARS = ["😀", "😎", "🤓", "🦊", "🐯", "🐼", "🐸", "🦄", "🚀", "🌟"];
+let pendingAvatar = null;
+
+function showProfileMessage(message, isError) {
+  profileMsgEl.textContent = message;
+  profileMsgEl.classList.toggle("error", Boolean(isError));
+  profileMsgEl.classList.remove("hidden");
+}
+
+function renderAvatarGrid() {
+  avatarGridEl.innerHTML = "";
+  for (const avatar of AVATARS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "avatar-option";
+    btn.textContent = avatar;
+    btn.dataset.avatar = avatar;
+    btn.setAttribute("aria-label", `아바타 ${avatar}`);
+    btn.classList.toggle("selected", avatar === pendingAvatar);
+    avatarGridEl.appendChild(btn);
+  }
+  profileAvatarPreviewEl.textContent = pendingAvatar;
+}
+
+function renderProfile() {
+  const profile = dataManager.getProfile();
+  const stats = dataManager.getStatistics();
+  pendingAvatar = profile.avatar;
+  profileNameInput.value = profile.name;
+  profileMetaEl.textContent = `Lv.${stats.level} · ${stats.xp} XP · 가입일 ${formatDate(profile.joinedAt)}`;
+  renderAvatarGrid();
+  renderStatTiles(profileSummaryEl, [
+    ["총 게임 횟수", `${stats.totalGames}회`],
+    ["총 점수", `${stats.totalPoints}점`],
+    ["평균 정답률", `${stats.accuracy}%`],
+  ]);
+}
+
+// Restoring or resetting changes everything the modals show, so whichever
+// views are built from stored data are redrawn right away.
+function refreshDataViews() {
+  renderProfile();
+  if (!statsModalEl.classList.contains("hidden")) renderStatsDashboard();
+  if (!leaderboardModalEl.classList.contains("hidden")) renderLeaderboard();
+}
+
+avatarGridEl.addEventListener("click", (event) => {
+  const btn = event.target.closest(".avatar-option");
+  if (!btn) return;
+  pendingAvatar = btn.dataset.avatar;
+  renderAvatarGrid();
+});
+
+profileSaveBtn.addEventListener("click", () => {
+  const profile = dataManager.saveProfile({ name: profileNameInput.value, avatar: pendingAvatar });
+  renderProfile();
+  showProfileMessage(`"${profile.name}" 이름으로 저장되었습니다. 다음 게임부터 이 이름으로 기록돼요.`);
+});
+
+backupBtn.addEventListener("click", () => {
+  const backup = dataManager.createBackup();
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  const now = new Date();
+  const dateLabel = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  link.href = url;
+  link.download = `quiz-backup-${dateLabel}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  showProfileMessage("백업 파일을 내려받았습니다.");
+});
+
+restoreBtn.addEventListener("click", () => restoreInput.click());
+
+restoreInput.addEventListener("change", () => {
+  const file = restoreInput.files[0];
+  restoreInput.value = "";
+  if (!file) return;
+  file
+    .text()
+    .then((text) => {
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+      if (!dataManager.restoreBackup(data)) {
+        showProfileMessage("올바른 백업 파일이 아닙니다", true);
+        return;
+      }
+      refreshDataViews();
+      showProfileMessage("데이터를 복원했습니다.");
+    })
+    .catch(() => showProfileMessage("파일을 읽지 못했습니다", true));
+});
+
+resetBtn.addEventListener("click", () => {
+  if (!confirm("정말 삭제하시겠습니까? 모든 기록이 사라집니다")) return;
+  dataManager.clearAllData();
+  refreshDataViews();
+  showProfileMessage("모든 데이터를 삭제했습니다.");
+});
+
+sampleDataBtn.addEventListener("click", () => {
+  if (!confirm("현재 기록을 샘플 데이터(15게임)로 바꿉니다. 기존 기록은 사라집니다. 계속할까요?")) return;
+  dataManager.restoreBackup(createSampleBackup());
+  refreshDataViews();
+  showProfileMessage("샘플 데이터를 불러왔습니다. 통계와 순위표에서 확인해 보세요.");
+});
 
 profileBtn.addEventListener("click", () => {
-  renderProfileScreen();
-  openOverlayScreen(profileScreenEl);
+  profileMsgEl.classList.add("hidden");
+  renderProfile();
+  openModal(profileModalEl);
 });
 
-profileBackBtn.addEventListener("click", () => closeOverlayScreen(profileScreenEl));
-
 // ---- Teacher mode ----
-
-const teacherBtn = document.getElementById("teacher-btn");
-const teacherPinScreenEl = document.getElementById("teacher-pin-screen");
-const teacherPinInput = document.getElementById("teacher-pin-input");
-const teacherPinSubmitBtn = document.getElementById("teacher-pin-submit-btn");
-const teacherPinErrorEl = document.getElementById("teacher-pin-error");
-const teacherPinBackBtn = document.getElementById("teacher-pin-back-btn");
-const teacherScreenEl = document.getElementById("teacher-screen");
-const teacherSummaryEl = document.getElementById("teacher-summary");
-const teacherTabsEl = document.getElementById("teacher-tabs");
-const teacherBackBtn = document.getElementById("teacher-back-btn");
-const teacherPanelEls = {
-  import: document.getElementById("teacher-import"),
-  roster: document.getElementById("teacher-roster"),
-  compare: document.getElementById("teacher-compare"),
-  report: document.getElementById("teacher-report"),
-};
 
 // Each teacher tab registers its renderer here; tabs without one keep the
 // "준비 중입니다." placeholder from index.html.
 const teacherTabRenderers = {};
 let selectedTeacherTab = "import";
 
-function formatDateTime(timestamp) {
-  return timestamp ? new Date(timestamp).toLocaleString("ko-KR") : "-";
-}
-
 function renderTeacherSummary() {
-  const records = LocalDataManager.getTeacherRecords();
-  const studentCount = LocalDataManager.getTeacherStudentNames().length;
-  teacherSummaryEl.textContent = `학생 ${studentCount}명 · 기록 ${records.length}건 · 마지막 가져오기 ${formatDateTime(LocalDataManager.getTeacherLastImportAt())}`;
+  const records = dataManager.getTeacherRecords();
+  const studentCount = dataManager.getTeacherStudentNames().length;
+  teacherSummaryEl.textContent = `학생 ${studentCount}명 · 기록 ${records.length}건 · 마지막 가져오기 ${formatDateTime(dataManager.getTeacherLastImportAt())}`;
 }
 
 function renderTeacherScreen() {
@@ -1169,29 +1383,25 @@ function renderTeacherScreen() {
 }
 
 teacherBtn.addEventListener("click", () => {
-  if (!teacherScreenEl.classList.contains("hidden")) return;
   teacherPinInput.value = "";
   teacherPinErrorEl.classList.add("hidden");
-  openOverlayScreen(teacherPinScreenEl);
+  openModal(teacherPinModalEl);
   teacherPinInput.focus();
 });
 
 function submitTeacherPin() {
-  if (!LocalDataManager.checkTeacherPin(teacherPinInput.value.trim())) {
+  if (!dataManager.checkTeacherPin(teacherPinInput.value.trim())) {
     teacherPinErrorEl.classList.remove("hidden");
     return;
   }
   renderTeacherScreen();
-  openOverlayScreen(teacherScreenEl);
+  openModal(teacherModalEl);
 }
 
 teacherPinSubmitBtn.addEventListener("click", submitTeacherPin);
 teacherPinInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") submitTeacherPin();
 });
-
-teacherPinBackBtn.addEventListener("click", () => closeOverlayScreen(teacherPinScreenEl));
-teacherBackBtn.addEventListener("click", () => closeOverlayScreen(teacherScreenEl));
 
 teacherTabsEl.addEventListener("click", (event) => {
   const tabBtn = event.target.closest(".teacher-tab");
