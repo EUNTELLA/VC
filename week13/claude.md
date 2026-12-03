@@ -23,7 +23,7 @@ OpenRouter AI가 한국어로 한 줄 요약·핵심 요약·키워드를 만들
 - `ai.js` — 청크 분할·OpenRouter 호출·결과 정규화(DOM 접근 없음).
 - `build_config.ps1` — `.env`(루트 → `week13/` 순, 나중 값이 우선)를 `config.js`로 변환. 빈 값은 앞선 값을 지우지 않고, 따옴표 없는 값의 ` # 주석`은 제거한다. `.env`가 없으면 빈 값 `config.js` 생성.
 - `.env.example` — 키/모델 예시. `config.js`, `.env`는 gitignore 대상.
-- `PRD.md` — 명세. `image.png` — 기존 참고 이미지.
+- `PRD.md` — 명세.
 
 ## 모듈 계약 요약 (전체는 PRD 5장)
 - `validatePdfFile(file)` — 동기, 실패 시 throw(`NO_FILE`/`NOT_PDF`/`EMPTY_FILE`/`FILE_TOO_LARGE`).
