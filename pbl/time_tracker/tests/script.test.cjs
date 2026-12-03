@@ -30,13 +30,12 @@ function createApp(initial = []) {
         contains: value => classes.has(value), toggle: (value, enabled) => enabled ? classes.add(value) : classes.delete(value)
       }};
     };
-    ['dayInput', 'submitBtn', 'statusMessage', 'toast', 'aiPanel', 'aiFab', 'dateText',
+    ['dayInput', 'submitBtn', 'statusMessage', 'toast', 'aiFab', 'dateText',
      'entryEditorTitle', 'entryTitleInput', 'entryDateInput', 'entryCategoryInput', 'entryStartInput', 'entryEndInput',
      'entryStatusInput', 'entryError', 'entryDraftStatus', 'entryOverlay', 'recordActions'].forEach(key => els[key] = fakeElement());
     render = () => {};
     renderDayMeta = () => {};
     renderTemplates = () => {};
-    closeAiPanel = () => {};
     selectedDate = '2026-12-01';
     els.dayInput.value = 'original input';
   `, context);
@@ -72,13 +71,30 @@ test('typing during a pending request cannot enable duplicate submission', async
   assert.equal(app.run('els.submitBtn.disabled'), false);
 });
 
+test('site AI sends no client key and a configured personal key still takes priority', async () => {
+  const app = createApp();
+  const requests = [];
+  app.context.fetch = async (url, options) => {
+    requests.push({ url, headers: options.headers, body: JSON.parse(options.body) });
+    return { ok: true, json: async () => ({ choices: [{ message: { content: '{"entries":[]}' } }] }) };
+  };
+  await app.run("callOpenRouter('', 'unused', 'instructions', 'record this')");
+  await app.run("callOpenRouter('personal-key', 'personal-model', 'instructions', 'record this')");
+  assert.equal(requests[0].url, '/api/ai');
+  assert.equal(requests[0].headers.Authorization, undefined);
+  assert.deepEqual(requests[0].body, { systemPrompt: 'instructions', text: 'record this' });
+  assert.equal(requests[1].url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(requests[1].headers.Authorization, 'Bearer personal-key');
+  assert.equal(requests[1].body.model, 'personal-model');
+});
+
 test('failed requests preserve the draft and stored records', async () => {
   const app = createApp();
   app.run("callOpenRouter = async () => { throw new Error('Test failure'); }");
   await app.run('handleSubmit()');
   assert.equal(app.storage.size, 0);
   assert.equal(app.run('els.dayInput.value'), 'original input');
-  assert.equal(app.run('els.statusMessage.textContent'), 'Test failure');
+  assert.equal(app.run('aiTurns[0].error'), 'Test failure');
   assert.equal(app.run('isSubmitting'), false);
 });
 
@@ -306,9 +322,9 @@ test('manual drafts survive reopening and a fresh application instance', () => {
 
 test('AI drafts stay with their date when changing days', () => {
   const app = createApp();
-  app.run("openAiPanel(); els.dayInput.value='Day one'; saveAiDraft(); selectDate('2026-12-02')");
+  app.run("els.appRoot = { dataset: { view: 'chat' } }; els.chatDateInput = {}; renderAiChat = () => {}; loadAiChatDate(selectedDate); els.dayInput.value='Day one'; selectDate('2026-12-02')");
   assert.equal(app.run('els.dayInput.value'), '');
-  app.run("els.dayInput.value='Day two'; saveAiDraft(); selectDate('2026-12-01')");
+  app.run("els.dayInput.value='Day two'; selectDate('2026-12-01')");
   assert.equal(app.run('els.dayInput.value'), 'Day one');
   assert.equal(app.run("readDrafts().ai['2026-12-02']"), 'Day two');
 });
@@ -420,6 +436,36 @@ test('backup includes custom categories, rejects bad data and restore merges the
 
 const at = (day, hour, minute, second = 0) => new Date(2026, 11, day, hour, minute, second).getTime();
 const timerEntries = (app, date) => JSON.parse(app.storage.get(`pbl_timetracker_entries_${date}`) || '[]');
+
+test('timer: the chosen record date survives reload and midnight without changing measured time', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'stopwatch', title: '복습', category: 'study', date: '2026-11-25' }, ${at(1, 23, 40)})`);
+  const restored = createApp([...app.storage]);
+  restored.run(`stopTimer(${at(2, 0, 20)})`);
+  const [entry] = timerEntries(restored, '2026-11-25');
+  assert.deepEqual([entry.startTime, entry.endTime], ['23:40', '00:20']);
+  assert.equal(restored.run('entryDurationMinutes(loadEntries("2026-11-25")[0])'), 40);
+  assert.equal(timerEntries(restored, '2026-12-01').length, 0);
+});
+
+test('pomodoro: the chosen calendar date advances across midnight and the year boundary', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'pomodoro', title: '집중', category: 'study', date: '2025-12-31', focusMin: 10, breakMin: 5 }, ${at(1, 23, 50)})`);
+  app.run(`stopTimer(${at(2, 0, 30)})`);
+  assert.deepEqual(timerEntries(app, '2025-12-31').map(e => e.startTime), ['23:50']);
+  assert.deepEqual(timerEntries(app, '2026-01-01').map(e => e.startTime), ['00:05', '00:20']);
+});
+
+test('timer: invalid chosen dates are rejected and legacy running timers keep their original date', () => {
+  for (const date of ['', '2026-02-30', 'invalid']) {
+    const app = createApp();
+    assert.throws(() => app.run(`startTimer({ mode: 'stopwatch', category: 'study', date: ${JSON.stringify(date)} }, ${at(1, 9, 0)})`), /날짜/);
+    assert.equal(app.storage.has('pbl_timetracker_timer'), false);
+  }
+  const app = createApp([['pbl_timetracker_timer', JSON.stringify({ mode: 'stopwatch', title: '기존', category: 'study', startedAt: at(1, 9, 0) })]]);
+  app.run(`stopTimer(${at(1, 9, 20)})`);
+  assert.equal(timerEntries(app, '2026-12-01').length, 1);
+});
 
 test('timer: stopwatch stop records a done entry on the start date and clears the timer', () => {
   const app = createApp();

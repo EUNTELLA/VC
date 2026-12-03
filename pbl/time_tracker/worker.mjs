@@ -34,6 +34,8 @@ const UPSERT = `INSERT INTO daily_records (owner_id, record_key, payload, revisi
   revision = daily_records.revision + 1, updated_at = excluded.updated_at
   WHERE daily_records.revision = ? RETURNING revision`;
 
+const AI_BODY_LIMIT = 65536;
+
 function json(value, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -43,9 +45,192 @@ function record(row) {
   return { key: row.record_key, value: row.payload === null ? null : JSON.parse(row.payload), revision: row.revision };
 }
 
-export function createWorker(assets = {}) {
+async function readAiBody(request) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error('Missing request body');
+  const decoder = new TextDecoder();
+  let size = 0;
+  let body = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > AI_BODY_LIMIT) {
+      await reader.cancel();
+      throw new RangeError('Request too large');
+    }
+    body += decoder.decode(value, { stream: true });
+  }
+  return JSON.parse(body + decoder.decode());
+}
+
+async function handleSiteAi(request, env, fetchImpl) {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (request.headers.get('origin') !== new URL(request.url).origin) return json({ error: 'Forbidden origin' }, 403);
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return json({ error: 'JSON required' }, 415);
+  const key = env.OPENROUTER_API_KEY?.trim();
+  if (!key) return json({ error: '사이트 AI를 지금 사용할 수 없어요.' }, 503);
+  let body;
+  try { body = await readAiBody(request); }
+  catch (error) { return json({ error: '요청 형식이나 입력 길이를 확인하세요.' }, error instanceof RangeError ? 413 : 400); }
+  if (typeof body?.systemPrompt !== 'string' || !body.systemPrompt.trim() || body.systemPrompt.length > 14000 ||
+      typeof body.text !== 'string' || !body.text.trim() || body.text.length > 6000) {
+    return json({ error: '한 번에 정리할 내용을 줄인 뒤 다시 보내 주세요.' }, 400);
+  }
+  try {
+    const response = await fetchImpl('https://openrouter.ai/api/v1/chat/completions', {
+      // Older Workers reject redirect: 'error' before sending the request.
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(25000),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model: 'openai/gpt-4o-mini', max_tokens: 2400, messages: [
+        { role: 'system', content: body.systemPrompt }, { role: 'user', content: body.text }
+      ] })
+    });
+    if (!response.ok) {
+      const status = response.status;
+      console.warn('DAILY OpenRouter response', status);
+      if (status === 401 || status === 403) return json({ error: 'OpenRouter에서 사이트 API 키를 거부했어요. 사이트 관리자에게 알려 주세요.' }, 502);
+      if (status === 402) return json({ error: 'OpenRouter에서 크레딧 또는 API 키의 비용 설정 확인을 요청했어요. 사이트 관리자에게 알려 주세요.' }, 402);
+      if (status === 429) return json({ error: 'OpenRouter에 요청이 몰렸어요. 잠시 뒤 다시 시도하세요.' }, 429);
+      return json({ error: `사이트 AI에서 응답을 받지 못했어요 (OpenRouter ${status}). 잠시 뒤 다시 시도하세요.` }, 502);
+    }
+    const result = await response.json();
+    const content = result?.choices?.[0]?.message?.content;
+    if (typeof content !== 'string' || !content.trim()) return json({ error: 'AI 응답이 비어 있어요.' }, 502);
+    return json({ choices: [{ message: { content } }] });
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      console.warn('DAILY OpenRouter timeout');
+      return json({ error: 'AI 응답 시간이 초과됐어요. 잠시 뒤 다시 시도하세요.' }, 504);
+    }
+    console.warn('DAILY OpenRouter request failed');
+    return json({ error: '사이트 AI 연결에 실패했어요. 잠시 뒤 다시 시도하세요.' }, 502);
+  }
+}
+
+const GOOGLE_FLOW_COOKIE = '__Host-daily-google-flow';
+const GOOGLE_SESSION_COOKIE = '__Host-daily-google-session';
+const GOOGLE_FLOW_SECONDS = 600;
+const GOOGLE_SESSION_SECONDS = 14 * 24 * 60 * 60;
+const googleConfigured = env => Boolean(env.DB && env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim());
+const googleCallback = url => new URL('/auth/google/callback', url.origin).href;
+
+function googleCookie(request, name) {
+  const match = request.headers.get('cookie')?.match(new RegExp(`(?:^|;\\s*)${name}=([a-f0-9]{64})(?:;|$)`));
+  return match ? match[1] : null;
+}
+
+function setGoogleCookie(name, token, seconds) {
+  return `${name}=${token}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function oauthRedirect(destination, cookies = []) {
+  const headers = new Headers({ Location: destination, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  for (const cookie of cookies) headers.append('Set-Cookie', cookie);
+  return new Response(null, { status: 303, headers });
+}
+
+const asHex = bytes => [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+const randomToken = () => asHex(crypto.getRandomValues(new Uint8Array(32)));
+const sha256 = async text => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+const sha256Hex = async text => asHex(await sha256(text));
+
+function authReturn(view, status, cookies = []) {
+  return oauthRedirect(`/?view=${view === 'chat' ? 'chat' : 'menu'}&auth=${status}`, cookies);
+}
+
+async function googleIdentity(request, env) {
+  const token = googleCookie(request, GOOGLE_SESSION_COOKIE);
+  if (!token || !googleConfigured(env)) return null;
+  return env.DB.prepare(`SELECT COALESCE(links.owner_id, 'google:' || sessions.google_sub) AS owner,
+    sessions.email AS email FROM google_sessions sessions
+    LEFT JOIN google_account_links links ON links.google_sub = sessions.google_sub
+    WHERE sessions.token_hash = ? AND sessions.expires_at > ?`)
+    .bind(await sha256Hex(token), Date.now()).first();
+}
+
+async function startGoogle(request, env, url, platformOwner, linking) {
+  const view = url.searchParams.get('view') === 'chat' ? 'chat' : 'menu';
+  if (linking && (!platformOwner || request.headers.get('origin') !== url.origin)) return json({ error: 'Sign in required' }, 403);
+  const state = randomToken();
+  const verifier = randomToken();
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM google_auth_flows WHERE expires_at <= ?').bind(now),
+    env.DB.prepare('DELETE FROM google_sessions WHERE expires_at <= ?').bind(now),
+    env.DB.prepare('INSERT INTO google_auth_flows VALUES (?, ?, ?, ?, ?)')
+      .bind(state, verifier, linking ? platformOwner : null, view, now + GOOGLE_FLOW_SECONDS * 1000)
+  ]);
+  const challenge = btoa(String.fromCharCode(...await sha256(verifier))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const destination = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  destination.search = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID.trim(), redirect_uri: googleCallback(url),
+    response_type: 'code', scope: 'openid email', state, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account' });
+  return oauthRedirect(destination.href, [setGoogleCookie(GOOGLE_FLOW_COOKIE, state, GOOGLE_FLOW_SECONDS)]);
+}
+
+async function finishGoogle(request, env, url, platformOwner, fetchImpl) {
+  const clearFlow = [setGoogleCookie(GOOGLE_FLOW_COOKIE, '', 0)];
+  const state = googleCookie(request, GOOGLE_FLOW_COOKIE);
+  if (!state || url.searchParams.get('state') !== state) return authReturn('menu', 'google-expired');
+  const flow = await env.DB.prepare('DELETE FROM google_auth_flows WHERE state = ? RETURNING verifier, owner_id, destination, expires_at').bind(state).first();
+  if (!flow || flow.expires_at <= Date.now() || (flow.owner_id && flow.owner_id !== platformOwner)) {
+    return authReturn(flow?.destination, 'google-expired', clearFlow);
+  }
+  const code = url.searchParams.get('code');
+  if (!code) return authReturn(flow.destination, 'google-cancelled', clearFlow);
+  const token = await fetchImpl('https://oauth2.googleapis.com/token', {
+    method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
+    body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID.trim(), client_secret: env.GOOGLE_CLIENT_SECRET.trim(),
+      redirect_uri: googleCallback(url), grant_type: 'authorization_code', code_verifier: flow.verifier })
+  });
+  if (!token.ok) return authReturn(flow.destination, 'google-failed', clearFlow);
+  const { access_token: accessToken } = await token.json();
+  if (typeof accessToken !== 'string' || !accessToken) return authReturn(flow.destination, 'google-failed', clearFlow);
+  const profile = await fetchImpl('https://openidconnect.googleapis.com/v1/userinfo', { redirect: 'manual', signal: AbortSignal.timeout(15000),
+    headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!profile.ok) return authReturn(flow.destination, 'google-failed', clearFlow);
+  const google = await profile.json();
+  if (typeof google.sub !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(google.sub) || google.email_verified !== true ||
+      typeof google.email !== 'string' || !google.email || google.email.length > 320) return authReturn(flow.destination, 'google-failed', clearFlow);
+  if (flow.owner_id) {
+    await env.DB.prepare(`INSERT INTO google_account_links (google_sub, owner_id)
+      SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM daily_records WHERE owner_id = ?)
+      AND NOT EXISTS (SELECT 1 FROM google_sessions WHERE google_sub = ? AND expires_at > ?)
+      ON CONFLICT DO NOTHING`).bind(google.sub, flow.owner_id, `google:${google.sub}`, google.sub, Date.now()).all();
+    const link = await env.DB.prepare('SELECT owner_id FROM google_account_links WHERE google_sub = ?').bind(google.sub).first();
+    if (link?.owner_id !== flow.owner_id) return authReturn(flow.destination, 'google-link-conflict', clearFlow);
+  }
+  const session = randomToken();
+  await env.DB.prepare('INSERT INTO google_sessions VALUES (?, ?, ?, ?)')
+    .bind(await sha256Hex(session), google.sub, google.email, Date.now() + GOOGLE_SESSION_SECONDS * 1000).all();
+  return authReturn(flow.destination, flow.owner_id ? 'google-linked' : 'google-signed-in',
+    [...clearFlow, setGoogleCookie(GOOGLE_SESSION_COOKIE, session, GOOGLE_SESSION_SECONDS)]);
+}
+
+async function handleGoogle(request, env, url, platformOwner, fetchImpl) {
+  if (!googleConfigured(env)) return authReturn('menu', 'google-unavailable');
+  try {
+    if (url.pathname === '/auth/google/start' && request.method === 'GET') return await startGoogle(request, env, url, platformOwner, false);
+    if (url.pathname === '/auth/google/link' && request.method === 'POST') return await startGoogle(request, env, url, platformOwner, true);
+    if (url.pathname === '/auth/google/callback' && request.method === 'GET') return await finishGoogle(request, env, url, platformOwner, fetchImpl);
+    if (url.pathname === '/auth/google/logout' && request.method === 'POST' && request.headers.get('origin') === url.origin) {
+      const token = googleCookie(request, GOOGLE_SESSION_COOKIE);
+      if (token) await env.DB.prepare('DELETE FROM google_sessions WHERE token_hash = ?').bind(await sha256Hex(token)).all();
+      return authReturn('menu', 'google-signed-out', [setGoogleCookie(GOOGLE_SESSION_COOKIE, '', 0)]);
+    }
+    return json({ error: 'Not found' }, 404);
+  } catch (error) {
+    console.warn('DAILY Google sign-in failed');
+    return authReturn('menu', 'google-failed', [setGoogleCookie(GOOGLE_FLOW_COOKIE, '', 0)]);
+  }
+}
+
+export function createWorker(assets = {}, fetchImpl = (...args) => fetch(...args)) {
   return { async fetch(request, env) {
     const url = new URL(request.url);
+    const platformOwner = request.headers.get('oai-authenticated-user-id');
+    if (url.pathname.startsWith('/auth/google/')) return handleGoogle(request, env, url, platformOwner, fetchImpl);
+    if (url.pathname === '/api/auth/options' && request.method === 'GET') return json({ googleSignIn: googleConfigured(env) });
     if (!url.pathname.startsWith('/api/')) {
       if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', { status: 405 });
       const isDir = url.pathname.endsWith('/');
@@ -57,10 +242,16 @@ export function createWorker(assets = {}) {
       if (url.pathname === '/sw.js') headers['Service-Worker-Allowed'] = '/';
       return new Response(body, { headers });
     }
-    const owner = request.headers.get('oai-authenticated-user-id');
+    let google;
+    try { google = await googleIdentity(request, env); }
+    catch (error) { return json({ error: '계정 연결을 확인하지 못했어요.' }, 503); }
+    const owner = google?.owner || platformOwner;
     if (!owner) return json({ error: 'Sign in required' }, 401);
     if (url.pathname === '/api/me' && request.method === 'GET') return json({ userId: owner,
-      displayName: request.headers.get('oai-authenticated-user-email') || '로그인 계정' });
+      displayName: google?.email || request.headers.get('oai-authenticated-user-email') || '로그인 계정',
+      ...(google ? { authProvider: 'google' } : {}),
+      siteAiAvailable: Boolean(env.OPENROUTER_API_KEY?.trim()) });
+    if (url.pathname === '/api/ai') return handleSiteAi(request, env, fetchImpl);
     if (url.pathname !== '/api/sync') return json({ error: 'Not found' }, 404);
     if (!env.DB) return json({ error: 'Database unavailable' }, 503);
     try {

@@ -43,7 +43,9 @@
       const timeout = setTimeout(() => controller.abort(), 20000);
       try {
         const response = await this.fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options, signal: controller.signal });
-        if (response.redirected || response.status === 401 || (response.ok && !response.headers.get('content-type')?.includes('application/json'))) throw new Error('같은 ChatGPT 계정으로 로그인한 뒤 다시 시도하세요.');
+        if (response.redirected || response.status === 401 || (response.ok && !response.headers.get('content-type')?.includes('application/json'))) {
+          throw Object.assign(new Error('같은 계정으로 로그인한 뒤 다시 시도하세요.'), { signInRequired: true });
+        }
         if (!response.ok) throw new Error(`동기화 연결 오류 (${response.status}). 이 기기의 변경은 보관됩니다.`);
         return await response.json();
       } catch (error) {
@@ -122,6 +124,7 @@
           : { state: 'ready', message: this.pending.size ? '새 변경을 이어서 동기화합니다.' : '동기화 완료 · 다른 기기에서도 같은 계정으로 접속하세요.', user });
         if (this.pending.size > this.conflicts.size) this.again = true;
       } catch (error) {
+        if (error.signInRequired) this.user = null;
         this.emit({ state: 'error', message: error.message || '연결을 확인하세요. 이 기기의 변경은 보관됩니다.', user: this.user });
       } finally {
         this.running = false;

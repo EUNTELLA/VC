@@ -19,13 +19,17 @@ fs.copyFileSync(path.join(__dirname, 'worker.mjs'), path.join(project, 'worker.m
 fs.copyFileSync(path.join(__dirname, 'build_site.cjs'), path.join(project, 'build.cjs'));
 const migrations = path.join(project, 'drizzle');
 fs.mkdirSync(path.join(migrations, 'meta'), { recursive: true });
-const sql = fs.readFileSync(path.join(__dirname, '0000_daily_records.sql'), 'utf8');
-const migrationPath = path.join(migrations, '0000_daily_records.sql');
-if (fs.existsSync(migrationPath) && fs.readFileSync(migrationPath, 'utf8') !== sql) throw new Error('Existing migration must not be modified.');
-if (!fs.existsSync(migrationPath)) fs.writeFileSync(migrationPath, sql);
 const journalPath = path.join(migrations, 'meta/_journal.json');
-if (!fs.existsSync(journalPath)) fs.writeFileSync(journalPath, JSON.stringify({ version: '7', dialect: 'sqlite', entries: [
-  { idx: 0, version: '6', when: Date.now(), tag: '0000_daily_records', breakpoints: true }
-] }, null, 2) + '\n');
+const journal = fs.existsSync(journalPath) ? JSON.parse(fs.readFileSync(journalPath, 'utf8'))
+  : { version: '7', dialect: 'sqlite', entries: [] };
+for (const [idx, tag] of ['0000_daily_records', '0001_ai_daily_usage', '0002_google_auth'].entries()) {
+  const filename = `${tag}.sql`;
+  const sql = fs.readFileSync(path.join(__dirname, filename), 'utf8');
+  const target = path.join(migrations, filename);
+  if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') !== sql) throw new Error(`Existing migration ${filename} must not be modified.`);
+  if (!fs.existsSync(target)) fs.writeFileSync(target, sql);
+  if (!journal.entries.some(entry => entry.tag === tag)) journal.entries.push({ idx, version: '6', when: Date.now(), tag, breakpoints: true });
+}
+fs.writeFileSync(journalPath, JSON.stringify(journal, null, 2) + '\n');
 fs.writeFileSync(path.join(project, 'prepare.cjs'), "// Created: 2026-12-02 20:19:19\nrequire('../../pbl/time_tracker/prepare_site.cjs');\n");
 execFileSync(process.execPath, [path.join(project, 'build.cjs')], { stdio: 'inherit' });

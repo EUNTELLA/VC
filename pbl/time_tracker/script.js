@@ -31,6 +31,8 @@ const DAY_MINUTES = 24 * 60;
 const TOAST_MS = 3000;
 const GAP_MIN_MINUTES = 30;
 
+const DEMO_MODE = Boolean(window.location?.search && new URLSearchParams(window.location.search).get('demo') === '1');
+const appStorage = DEMO_MODE ? createDemoStorage() : localStorage;
 const ENV_CONFIG = readEnvConfig();
 const TODAY_KEY = todayDateStr();
 let selectedDate = TODAY_KEY;
@@ -38,19 +40,27 @@ let selectedDate = TODAY_KEY;
 const els = {};
 let toastTimer = null;
 let syncClient = null;
+let googleSignInAvailable = false;
 let editorSource = null;
 let undoAction = null;
 let undoTimer = null;
 let manualDraftKey = null;
 let manualDraftDirty = false;
 let aiDraftDate = null;
+const aiTurns = [];
 let visibleEntryLimit = 50;
 let viewMonth = null;
+let monthPreviewDate = null;
 const DRAFTS_KEY = 'pbl_timetracker_drafts';
 const TIMER_KEY = 'pbl_timetracker_timer';
 const TIMER_PREFS_KEY = 'pbl_timetracker_timer_prefs';
 const TIMER_FOCUS_RANGE = [1, 120];
 const TIMER_BREAK_RANGE = [1, 60];
+const TIMER_PRESETS = [
+  { focusMin: 10, breakMin: 2 }, { focusMin: 15, breakMin: 3 },
+  { focusMin: 20, breakMin: 5 }, { focusMin: 25, breakMin: 5 },
+  { focusMin: 45, breakMin: 10 }, { focusMin: 50, breakMin: 10 }
+];
 const TIMER_MAX_CATCHUP = 16;
 const TIMER_ANNOUNCE_MS = 15 * 60000;
 let timerTickId = null;
@@ -67,7 +77,7 @@ function setAppStatus(message, state = 'saved') {
 
 function readJSON(key, fallback, validate = () => true) {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = appStorage.getItem(key);
     const parsed = raw === null ? fallback : JSON.parse(raw);
     return validate(parsed) ? parsed : fallback;
   } catch (error) {
@@ -82,8 +92,8 @@ function readDrafts() {
 function writeDrafts(drafts) {
   if (drafts.manual && !Object.keys(drafts.manual).length) delete drafts.manual;
   if (drafts.ai && !Object.keys(drafts.ai).length) delete drafts.ai;
-  if (Object.keys(drafts).length) localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
-  else localStorage.removeItem(DRAFTS_KEY);
+  if (Object.keys(drafts).length) appStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+  else appStorage.removeItem(DRAFTS_KEY);
 }
 
 function manualValues() {
@@ -130,11 +140,11 @@ function writeRecord(key, value) {
 }
 
 function writeRecords(records) {
-  const previous = records.map(([key]) => [key, localStorage.getItem(key)]);
+  const previous = records.map(([key]) => [key, appStorage.getItem(key)]);
   try {
-    records.forEach(([key, value]) => value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)));
+    records.forEach(([key, value]) => value === null ? appStorage.removeItem(key) : appStorage.setItem(key, JSON.stringify(value)));
   } catch (error) {
-    previous.forEach(([key, value]) => value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value));
+    previous.forEach(([key, value]) => value === null ? appStorage.removeItem(key) : appStorage.setItem(key, value));
     setAppStatus('저장 실패 · 변경 전 기록을 유지합니다.', 'error'); throw error;
   }
   setAppStatus('이 기기에 저장됨');
@@ -143,7 +153,19 @@ function writeRecords(records) {
 
 // config.js is generated from .env by build_config.ps1 (run by Open_App.bat);
 // it's absent when index.html is opened directly, which is fine.
+function createDemoStorage() {
+  const records = new Map();
+  return {
+    get length() { return records.size; },
+    key: index => [...records.keys()][index] ?? null,
+    getItem: key => records.get(key) ?? null,
+    setItem: (key, value) => records.set(key, String(value)),
+    removeItem: key => records.delete(key)
+  };
+}
+
 function readEnvConfig() {
+  if (DEMO_MODE) return { cloudSync: false, apiKey: '', model: '' };
   const cfg = window.APP_CONFIG || {};
   return {
     cloudSync: cfg.cloudSync === true,
@@ -203,7 +225,7 @@ function loadSettings() {
 }
 
 function saveSettings(settings) {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  appStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
 function makeId() {
@@ -310,8 +332,8 @@ function categoryUsage(id) {
   let entries = 0;
   let goals = 0;
   let templates = 0;
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
+  for (let i = 0; i < appStorage.length; i++) {
+    const key = appStorage.key(i);
     if (key.startsWith('pbl_timetracker_entries_') && isBackupKey(key)) entries += readJSON(key, [], Array.isArray).filter(entry => entry && entry.category === id).length;
     else if (key.startsWith('pbl_timetracker_goals_') && isBackupKey(key) && readJSON(key, {})[id]) goals++;
   }
@@ -466,24 +488,25 @@ function normalizeReflection(raw) {
 // any model string. Strict prompt instructions + defensive client-side
 // parsing (parseAIContent) are relied on instead.
 async function callOpenRouter(apiKey, model, systemPrompt, text) {
+  if (DEMO_MODE) throw new Error('샘플 데이터 모드에서는 AI를 호출하지 않아요.');
   let response;
+  const request = apiKey ? {
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    headers: { Authorization: `Bearer ${apiKey}` },
+    payload: { model, messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: text }] }
+  } : { url: '/api/ai', headers: {}, payload: { systemPrompt, text } };
   try {
-    response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    response = await fetch(request.url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: text }
-        ]
-      })
+      headers: { 'Content-Type': 'application/json', ...request.headers },
+      body: JSON.stringify(request.payload)
     });
   } catch (networkErr) {
     throw new Error('네트워크 오류가 발생했습니다. 인터넷 연결을 확인하세요.');
+  }
+  if (!apiKey && (response.status === 401 || response.redirected)) {
+    syncClient?.sync();
+    throw new Error('사이트 AI를 사용하려면 다시 로그인하세요.');
   }
 
   let body;
@@ -726,16 +749,15 @@ function renderWeekStats() {
   const stats = summarizeWeek();
   const goals = loadGoals();
   const dates = currentWeekKeys();
-  els.statsWeekRange.textContent = `${dates[0]} ~ ${dates[6]}`;
+  els.statsWeekRange.textContent = `${dates[0].replaceAll('-', '.')} ~ ${dates[6].replaceAll('-', '.')}`;
   els.statsCards.innerHTML = '';
   const cards = [
     ['합산 기록 시간', formatHours(stats.totalMinutes)],
     ['중복 제외 시간', formatHours(stats.uniqueMinutes)],
     ['완료 표시 시간', formatHours(stats.completedMinutes)],
-    ['하루 평균', formatHours(Math.round(stats.totalMinutes / 7))],
-    ['기록한 날', `${stats.recordedDays} / 7일`],
-    ['할 일 완료', stats.todoTotal ? `${Math.round(stats.todoDone / stats.todoTotal * 100)}% (${stats.todoDone}/${stats.todoTotal})` : '할 일 없음']
+    ['기록한 날', `${stats.recordedDays} / 7일`]
   ];
+  els.statsExtra.textContent = `하루 평균 ${formatHours(Math.round(stats.totalMinutes / 7))} · 할 일 ${stats.todoDone}/${stats.todoTotal} 완료`;
   els.timeSummary.textContent = `전체 등록 ${formatHours(stats.registeredMinutes)} · 겹친 시간 ${formatHours(stats.totalMinutes - stats.uniqueMinutes)}. 못 했어요·종료 미정은 합산에서 제외합니다. 자정 경유 활동은 등록한 날짜에 전체 시간을 집계하며, 완료 표시 시간은 완료한 구간만 중복 없이 계산합니다.`;
   cards.forEach(([label, value]) => {
     const card = document.createElement('div');
@@ -779,7 +801,7 @@ function renderWeekStats() {
   els.goalMessage.textContent = '';
   populateCategorySelect(els.goalCategory, { keys: activeCategoryKeys().concat(Object.keys(goals)) });
   if (typeof document === 'undefined' || document.activeElement !== els.goalHours) syncGoalInput();
-  renderWeekChart(dates);
+  renderWeekChart(dates, stats.minutesByCategory);
   renderMonth();
   renderWeeklyReview();
 }
@@ -790,7 +812,7 @@ function weeklyReview() {
   const current = summarizeWeek(dates);
   const previous = summarizeWeek(previousDates);
   let oldGoals = {};
-  try { const value = JSON.parse(localStorage.getItem(`pbl_timetracker_goals_${previousDates[0]}`) || '{}'); if (validGoals(value)) oldGoals = value; } catch (error) {}
+  try { const value = JSON.parse(appStorage.getItem(`pbl_timetracker_goals_${previousDates[0]}`) || '{}'); if (validGoals(value)) oldGoals = value; } catch (error) {}
   const completed = (stats, goals) => Object.keys(goals).filter(key => (stats.minutesByCategory[key] || 0) >= goals[key]).length;
   const goals = loadGoals();
   return { current, previous, delta: current.totalMinutes - previous.totalMinutes,
@@ -820,15 +842,13 @@ function renderWeeklyReview() {
 function selectDate(dateStr) {
   if (!isValidDateKey(dateStr)) return;
   if (dateStr === selectedDate) return;
+  const chatOpen = els.appRoot?.dataset.view === 'chat';
+  if (chatOpen && !saveAiDraft()) return;
   selectedDate = dateStr;
   visibleEntryLimit = 50;
   viewMonth = null;
-  if (aiDraftDate && els.aiPanel && !els.aiPanel.classList.contains('hidden')) {
-    saveAiDraft();
-    aiDraftDate = dateStr;
-    els.dayInput.value = readDrafts().ai?.[dateStr] || '';
-    updateSubmitEnabled();
-  }
+  monthPreviewDate = null;
+  if (chatOpen) loadAiChatDate(dateStr);
   els.dateText.textContent = formatDateLabel(selectedDate);
   render();
   renderDayMeta();
@@ -847,9 +867,9 @@ function moveWeek(offset) {
 
 function exportBackup() {
   const data = {};
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (isBackupKey(key)) data[key] = JSON.parse(localStorage.getItem(key));
+  for (let i = 0; i < appStorage.length; i++) {
+    const key = appStorage.key(i);
+    if (isBackupKey(key)) data[key] = JSON.parse(appStorage.getItem(key));
   }
   const blob = new Blob([JSON.stringify({ version: 1, data }, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -1018,8 +1038,14 @@ function moreEntriesButton(count) {
 }
 
 function setAppView(view) {
-  const titles = { home: '홈', daily: '일정', journal: '나의 노트', stats: '주간 통계', menu: '내 공간' };
+  const titles = { home: '홈', daily: '일정', journal: '나의 노트', chat: 'AI 하루 정리', stats: '통계', menu: '메뉴' };
   if (!titles[view]) return;
+  if (view !== 'chat' && aiDraftDate) {
+    if (!saveAiDraft()) return;
+    aiDraftDate = null;
+  }
+  els.recordActions.classList.add('hidden');
+  els.aiFab.setAttribute('aria-expanded', 'false');
   els.appRoot.setAttribute('data-view', view);
   els.viewTitle.textContent = titles[view];
   Object.keys(titles).forEach(key => {
@@ -1031,6 +1057,18 @@ function setAppView(view) {
     selectDate(todayDateStr());
     renderHome();
   }
+  if (view === 'chat') {
+    if (aiDraftDate !== selectedDate) loadAiChatDate(selectedDate);
+    els.aiChatTitle.focus();
+  }
+}
+
+function setStatsPanel(showMonth) {
+  els.appRoot.dataset.statsPanel = showMonth ? 'month' : 'week';
+  els.statsWeekPanel.hidden = showMonth;
+  els.statsMonthPanel.hidden = !showMonth;
+  els.showWeekStats.setAttribute('aria-pressed', String(!showMonth));
+  els.showMonthCalendar.setAttribute('aria-pressed', String(showMonth));
 }
 
 function homeProgress(stats, goals) {
@@ -1053,40 +1091,38 @@ function renderHome() {
   els.homeCategories.innerHTML = '';
   const categories = allCategoryKeys().filter(key => goals[key] || stats.minutesByCategory[key]);
   const shown = categories.length ? categories.sort((a, b) => Number(Boolean(goals[b])) - Number(Boolean(goals[a])) || stats.minutesByCategory[b] - stats.minutesByCategory[a]) : ['study', 'work', 'exercise'];
-  shown.forEach((key, index) => {
+  shown.forEach(key => {
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = `focus-card focus-art-${index % 3}`;
-    const art = document.createElement('span');
-    art.className = 'focus-art';
+    card.className = 'focus-card';
     const badge = document.createElement('span');
     badge.className = 'focus-badge';
     const minutes = stats.minutesByCategory[key] || 0;
     const goal = goals[key];
     badge.textContent = goal ? (minutes >= goal ? '목표 달성' : '진행 중') : '시간 기록';
-    const mark = document.createElement('span');
-    mark.className = 'focus-mark';
-    mark.textContent = categoryLabel(key);
-    art.appendChild(badge);
-    art.appendChild(mark);
     const info = document.createElement('span');
     info.className = 'focus-info';
     const title = document.createElement('strong');
     title.textContent = categoryLabel(key);
+    const total = document.createElement('span');
+    total.className = 'focus-total';
+    total.textContent = formatHours(minutes);
     const detail = document.createElement('span');
-    detail.textContent = goal ? `${formatHours(minutes)} / ${formatHours(goal)}` : `${formatHours(minutes)} · 목표 설정하기`;
+    detail.textContent = goal ? `주간 목표 ${formatHours(goal)} · ${Math.round(minutes / goal * 100)}%` : '주간 목표 설정하기';
     const track = document.createElement('span');
     track.className = 'focus-track';
     const bar = document.createElement('span');
     bar.style.width = `${goal ? Math.min(minutes / goal * 100, 100) : 0}%`;
     track.appendChild(bar);
     info.appendChild(title);
+    info.appendChild(total);
     info.appendChild(detail);
-    info.appendChild(track);
-    card.appendChild(art);
+    if (goal) info.appendChild(track);
+    card.appendChild(badge);
     card.appendChild(info);
     card.addEventListener('click', () => {
       setAppView('stats');
+      setStatsPanel(false);
       populateCategorySelect(els.goalCategory, { keys: activeCategoryKeys().concat(key), selected: key });
       els.goalCategory.value = key;
       syncGoalInput();
@@ -1102,7 +1138,7 @@ function renderHome() {
     empty.type = 'button';
     empty.className = 'home-empty';
     empty.textContent = '아직 기록이 없어요. + 버튼으로 오늘의 이야기를 남겨보세요.';
-    empty.addEventListener('click', openAiPanel);
+    empty.addEventListener('click', () => setAppView('chat'));
     els.homeTasks.appendChild(empty);
   }
   entries.slice(0, 4).forEach(entry => {
@@ -1238,16 +1274,15 @@ function handleMetaInput() {
 
 // Appends rather than overwrites, matching how entries accumulate across
 // multiple submissions on the same day.
-function mergeReflection(reflection, dateStr = selectedDate) {
-  const fields = Object.keys(reflection);
-  if (fields.length === 0) return 0;
-  const meta = loadDayMeta(dateStr);
-  fields.forEach((field) => {
-    meta[field] = meta[field].trim() ? `${meta[field].trimEnd()}\n${reflection[field]}` : reflection[field];
-  });
-  saveDayMeta(dateStr, meta);
-  if (selectedDate === dateStr) renderDayMeta();
-  return fields.length;
+function saveAiResult(date, entries, reflection) {
+  const records = [];
+  if (entries.length) records.push([entriesStorageKey(date), loadEntries(date).concat(entries)]);
+  if (reflection.notes) {
+    const meta = loadDayMeta(date);
+    meta.notes = [meta.notes.trimEnd(), reflection.notes].filter(Boolean).join('\n');
+    records.push([dayMetaStorageKey(date), meta]);
+  }
+  writeRecords(records);
 }
 
 function showMessage(el, message, isError) {
@@ -1271,9 +1306,15 @@ function showToast(message) {
   toastTimer = setTimeout(() => els.toast.classList.add('hidden'), TOAST_MS);
 }
 
+function siteAiAvailable() {
+  const user = syncClient?.user;
+  return user?.siteAiAvailable === true && syncClient.state.owner === user.userId;
+}
+
 function canSubmitNow() {
+  if (DEMO_MODE) return false;
   const settings = loadSettings();
-  return Boolean(settings.apiKey) && els.dayInput.value.trim().length > 0;
+  return Boolean(settings.apiKey || siteAiAvailable()) && els.dayInput.value.trim().length > 0;
 }
 
 function updateSubmitEnabled() {
@@ -1284,25 +1325,29 @@ let isSubmitting = false;
 
 function setSubmitting(value) {
   isSubmitting = value;
-  els.submitBtn.textContent = value ? '처리 중...' : '하루 기록 만들기';
+  els.submitBtn.textContent = value ? '정리 중…' : '보내기';
   els.submitBtn.disabled = value || !canSubmitNow();
 }
 
 async function handleSubmit() {
   if (isSubmitting) return;
+  if (DEMO_MODE) return;
   const settings = loadSettings();
   const text = els.dayInput.value.trim();
 
-  if (!settings.apiKey) {
-    showStatus('설정에서 OpenRouter API 키를 먼저 입력하세요.', true);
-    openSettingsModal();
+  if (!settings.apiKey && !siteAiAvailable()) {
+    updateAiConnection();
     return;
   }
   if (!text) return;
 
   const targetDate = aiDraftDate || selectedDate;
+  const turn = { date: targetDate, text };
+  aiTurns.push(turn);
+  if (aiTurns.length > 40) aiTurns.shift();
   setSubmitting(true);
   hideStatus();
+  renderAiChat();
 
   try {
     const templates = loadTemplates();
@@ -1313,32 +1358,28 @@ async function handleSubmit() {
       .concat(...usedTemplates.map(instantiateTemplate));
     const reflection = normalizeReflection(parsed.reflection);
 
-    if (normalized.length === 0 && Object.keys(reflection).length === 0) {
-      showStatus('AI가 활동을 추출하지 못했습니다. 조금 더 구체적으로 적어보세요.', true);
-    } else {
-      if (normalized.length > 0) {
-        saveEntries(targetDate, loadEntries(targetDate).concat(normalized));
-        render();
-      }
-      const reflectionCount = mergeReflection(reflection, targetDate);
-      const drafts = readDrafts();
-      if (drafts.ai && drafts.ai[targetDate]?.trim() === text) { delete drafts.ai[targetDate]; writeDrafts(drafts); }
-      if ((!aiDraftDate || aiDraftDate === targetDate) && els.dayInput.value.trim() === text) {
-        els.dayInput.value = '';
-        closeAiPanel();
-      }
-      const parts = [];
-      if (normalized.length > 0) parts.push(`활동 ${normalized.length}개`);
-      if (reflectionCount > 0) parts.push('느낀 점');
-      const templateNote = usedTemplates.length > 0
-        ? ` (템플릿: ${usedTemplates.map((t) => t.name).join(', ')})`
-        : '';
-      showToast(`${formatDateLabel(targetDate)}에 ${parts.join(', ')}을 기록했어요.${templateNote}`);
+    if (!normalized.length && !reflection.notes) {
+      throw new Error('기록할 활동이나 느낀 점을 찾지 못했어요. 시간을 적거나 조금 더 구체적으로 이야기해 주세요.');
     }
+    saveAiResult(targetDate, normalized, reflection);
+    turn.result = { entries: normalized, notes: reflection.notes };
   } catch (err) {
-    showStatus(err.message || '알 수 없는 오류가 발생했습니다.', true);
+    turn.error = err.message || '정리하지 못했어요. 다시 보내 주세요.';
+    if (!aiDraftDate) showToast(turn.error);
   } finally {
+    if (turn.result) {
+      if ((aiDraftDate || selectedDate) === targetDate && els.dayInput.value.trim() === text) els.dayInput.value = '';
+      const drafts = readDrafts();
+      if (drafts.ai?.[targetDate]?.trim() === text) {
+        delete drafts.ai[targetDate];
+        try { writeDrafts(drafts); } catch (error) { showToast('기록은 저장했어요. 보관된 초안을 지우지 못했어요.'); }
+      }
+      render();
+      if (selectedDate === targetDate) renderDayMeta();
+      if (!aiDraftDate) showToast(`${formatDateLabel(targetDate)}에 AI 정리 결과를 저장했어요.`);
+    }
     setSubmitting(false);
+    if (aiDraftDate === targetDate) renderAiChat();
   }
 }
 
@@ -1401,7 +1442,7 @@ function addTemplateToDay(template) {
   const entries = instantiateTemplate(template);
   saveEntries(selectedDate, loadEntries(selectedDate).concat(entries));
   render();
-  closeAiPanel();
+  setAppView('daily');
   showToast(`템플릿 "${template.name}" 활동 ${entries.length}개를 추가했어요.`);
 }
 
@@ -1487,6 +1528,7 @@ function handleTemplateFromDay() {
 let isCreatingTemplate = false;
 
 async function handleTemplateAI() {
+  if (DEMO_MODE) return;
   if (isCreatingTemplate) return;
   const name = readTemplateName();
   if (!name) return;
@@ -1497,8 +1539,8 @@ async function handleTemplateAI() {
     return;
   }
   const settings = loadSettings();
-  if (!settings.apiKey) {
-    showTemplateStatus('API 키가 없습니다. ⚙️ 설정이나 .env에 키를 넣어주세요.', true);
+  if (!settings.apiKey && !siteAiAvailable()) {
+    showTemplateStatus('AI 탭에서 로그인하거나 설정에서 개인 API 키를 연결하세요.', true);
     return;
   }
 
@@ -1680,25 +1722,126 @@ function requestAnimationFrameSafe(callback) {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(callback); else callback();
 }
 
-function openAiPanel() {
-  const previousDraftDate = aiDraftDate;
-  aiDraftDate = selectedDate;
-  els.dayInput.value = readDrafts().ai?.[selectedDate] ?? (previousDraftDate === selectedDate ? els.dayInput.value : '');
-  els.aiPanel.classList.remove('hidden');
-  els.aiFab.classList.add('open');
-  els.aiFab.setAttribute('aria-expanded', 'true');
-  if (!loadSettings().apiKey) {
-    showStatus('API 키가 없습니다. .env에 OPENROUTER_API_KEY를 넣고 Open_App.bat으로 열거나, ⚙️ 설정에서 입력하세요.', true);
+function loadAiChatDate(date) {
+  aiDraftDate = date;
+  els.chatDateInput.value = date;
+  els.dayInput.value = readDrafts().ai?.[date] || '';
+  hideStatus();
+  updateAiConnection();
+  renderAiChat();
+}
+
+function updateAiConnection() {
+  if (els.chatAiAccess) {
+    const personal = Boolean(loadSettings().apiKey);
+    const available = siteAiAvailable();
+    const needsSignIn = ENV_CONFIG.cloudSync && !syncClient?.user;
+    renderAccountActions();
+    if (DEMO_MODE) els.chatAiAccess.textContent = '샘플 데이터 모드에서는 일정·노트·통계를 체험할 수 있어요.';
+    else if (personal) els.chatAiAccess.textContent = '개인 OpenRouter 키 사용 중';
+    else if (available) els.chatAiAccess.textContent = '사이트 AI 사용 가능';
+    else if (needsSignIn) els.chatAiAccess.textContent = '로그인하면 사이트 AI와 기기 간 동기화를 사용할 수 있어요.';
+    else els.chatAiAccess.textContent = 'AI 설정에서 개인 OpenRouter 키를 연결할 수 있어요.';
   }
-  els.dayInput.focus();
   updateSubmitEnabled();
 }
 
-function closeAiPanel() {
-  saveAiDraft();
-  els.aiPanel.classList.add('hidden');
-  els.aiFab.classList.remove('open');
-  els.aiFab.setAttribute('aria-expanded', 'false');
+function renderAccountActions() {
+  const user = syncClient?.user;
+  const signedInWithGoogle = user?.authProvider === 'google';
+  const canSignIn = ENV_CONFIG.cloudSync && !user;
+  const canLink = googleSignInAvailable && user && !signedInWithGoogle && syncClient.state.owner === user.userId;
+  els.accountAccess.classList.toggle('hidden', !canLink && !signedInWithGoogle);
+  els.menuGoogleSignIn.classList.toggle('hidden', !canSignIn || !googleSignInAvailable);
+  els.menuChatgptSignIn.classList.toggle('hidden', !canSignIn);
+  els.googleLinkForm.classList.toggle('hidden', !canLink);
+  els.googleLogoutForm.classList.toggle('hidden', !signedInWithGoogle);
+  const showChatSignIn = canSignIn && !loadSettings().apiKey;
+  els.chatGoogleSignIn.classList.toggle('hidden', !showChatSignIn || !googleSignInAvailable);
+  els.chatSignIn.classList.toggle('hidden', !showChatSignIn);
+  const legacyLabel = googleSignInAvailable ? '기존 ChatGPT 계정' : 'ChatGPT로 로그인';
+  els.menuChatgptSignIn.textContent = legacyLabel;
+  els.chatSignIn.textContent = legacyLabel;
+}
+
+async function loadGoogleSignIn() {
+  if (!ENV_CONFIG.cloudSync || !/^https?:$/.test(window.location?.protocol)) return;
+  try {
+    const response = await fetch('/api/auth/options', { cache: 'no-store' });
+    if (!response.ok) return;
+    googleSignInAvailable = (await response.json()).googleSignIn === true;
+    renderAccountActions();
+  } catch (error) { /* The platform sign-in remains available. */ }
+}
+
+function restoreAuthView() {
+  if (!window.location?.search) return;
+  const params = new URLSearchParams(window.location.search);
+  const view = params.get('view');
+  if (view === 'chat' || view === 'menu' || view === 'stats' || view === 'daily' || view === 'journal') setAppView(view);
+  else if (DEMO_MODE) setAppView('stats');
+  if (view === 'stats' && params.get('panel') === 'month') setStatsPanel(true);
+  const messages = {
+    'google-linked': 'Google 계정을 연결했어요. 다음부터 Google로 기존 기록을 열 수 있어요.',
+    'google-signed-in': 'Google로 로그인했어요.',
+    'google-signed-out': 'Google 계정에서 로그아웃했어요.',
+    'google-unavailable': '사이트의 Google 로그인이 아직 연결되지 않았어요.',
+    'google-expired': '로그인 시간이 지났어요. Google 로그인을 다시 시작하세요.',
+    'google-cancelled': 'Google 로그인이 취소됐어요.',
+    'google-failed': 'Google 로그인을 완료하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+    'google-link-conflict': '이미 연결된 계정이거나 Google 계정에 별도 기록이 있어 연결하지 못했어요.'
+  };
+  const result = params.get('auth');
+  if (Object.hasOwn(messages, result)) {
+    showMessage(els.authNotice, messages[result], !['google-linked', 'google-signed-in', 'google-signed-out', 'google-cancelled'].includes(result));
+    params.delete('auth');
+    window.history.replaceState(null, '', `/${params.size ? `?${params}` : ''}`);
+  }
+}
+
+function renderAiChat() {
+  if (!aiDraftDate) return;
+  const turns = aiTurns.filter(turn => turn.date === aiDraftDate);
+  els.chatEmpty.hidden = turns.length > 0;
+  els.chatLog.replaceChildren();
+  const addText = (parent, tag, text) => {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    parent.appendChild(element);
+    return element;
+  };
+  for (const turn of turns) {
+    const user = document.createElement('article');
+    user.className = 'chat-bubble chat-user';
+    addText(user, 'strong', '나');
+    addText(user, 'p', turn.text);
+    const reply = document.createElement('article');
+    reply.className = 'chat-bubble chat-assistant';
+    addText(reply, 'strong', 'DAILY AI');
+    if (turn.result) {
+      const { entries, notes } = turn.result;
+      const saved = [entries.length && `활동 ${entries.length}개`, notes && '느낀 점'].filter(Boolean);
+      addText(reply, 'p', `${saved.join('와 ')} 저장 완료`);
+      if (entries.length) {
+        const list = document.createElement('ul');
+        for (const entry of entries) {
+          const status = entry.status === 'done' ? ' · 완료' : entry.status === 'missed' ? ' · 못 했어요' : '';
+          addText(list, 'li', `${describeTemplateEntry(entry)}${status}`);
+        }
+        reply.appendChild(list);
+      }
+      if (notes) addText(reply, 'p', `느낀 점\n${notes}`);
+      const button = addText(reply, 'button', entries.length ? '일정에서 보기' : '노트에서 보기');
+      button.type = 'button';
+      button.className = 'secondary-btn';
+      button.addEventListener('click', () => setAppView(entries.length ? 'daily' : 'journal'));
+    } else {
+      addText(reply, 'p', turn.error || '하루 이야기를 정리하고 있어요…');
+      reply.classList.toggle('chat-error', Boolean(turn.error));
+    }
+    els.chatLog.append(user, reply);
+  }
+  els.chatLog.scrollTop = els.chatLog.scrollHeight;
 }
 
 function openSettingsModal() {
@@ -1736,8 +1879,8 @@ function handleSaveSettings() {
 
   saveSettings({ apiKey, model });
   closeSettingsModal();
-  updateSubmitEnabled();
   hideStatus();
+  updateAiConnection();
 }
 
 function handleKeydown(e) {
@@ -1757,8 +1900,6 @@ function handleKeydown(e) {
     closeCategoriesModal();
   } else if (!els.templatesOverlay.classList.contains('hidden')) {
     closeTemplatesModal();
-  } else if (!els.aiPanel.classList.contains('hidden')) {
-    closeAiPanel();
   }
 }
 
@@ -1878,8 +2019,8 @@ function undoDelete() {
 function searchEntries({ query = '', category = '', from = '', to = '' } = {}) {
   if ((from && !isValidDateKey(from)) || (to && !isValidDateKey(to)) || (from && to && from > to)) throw new Error('검색 날짜 범위를 확인하세요.');
   const results = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
+  for (let i = 0; i < appStorage.length; i++) {
+    const key = appStorage.key(i);
     if (!key.startsWith('pbl_timetracker_entries_') || !isBackupKey(key)) continue;
     const date = key.slice(-10);
     if ((from && date < from) || (to && date > to)) continue;
@@ -1922,11 +2063,11 @@ function toggleRecordActions() {
 function initializeSync() {
   const hosted = ENV_CONFIG.cloudSync && window.location && /^https?:$/.test(window.location.protocol);
   if (!hosted || !window.DailySync) {
-    els.syncStatus.textContent = '로컬 실행 중 · 온라인 웹앱에서 기기 간 동기화를 사용할 수 있어요.';
+    els.syncStatus.textContent = DEMO_MODE ? '샘플 기록은 이 화면에서만 사용돼요.' : '로컬 실행 중 · 온라인 웹앱에서 기기 간 동기화를 사용할 수 있어요.';
     els.syncNowBtn.disabled = true;
     return;
   }
-  syncClient = new window.DailySync({ storage: localStorage, isRecordKey: isBackupKey,
+  syncClient = new window.DailySync({ storage: appStorage, isRecordKey: isBackupKey,
     fetchImpl: (...args) => fetch(...args),
     onRemote: () => {
       render();
@@ -1935,12 +2076,14 @@ function initializeSync() {
       renderCategoryList();
     },
     onStatus: status => {
-      els.syncStatus.textContent = status.message;
+      els.syncStatus.textContent = status.state === 'ready' && !status.pendingCount ? '동기화 완료' : status.message;
       setAppStatus(status.message, status.state);
-      els.syncAccount.textContent = status.user ? `연결 계정: ${status.user.displayName}` : '';
+      els.syncAccount.textContent = status.user?.displayName || '';
+      updateAiConnection();
       els.syncConflicts.classList.toggle('hidden', status.state !== 'conflict');
       els.syncNowBtn.disabled = status.state === 'syncing';
-      els.syncRecoveryBtn.classList.toggle('hidden', !localStorage.getItem('pbl_timetracker_sync_recovery'));
+      els.syncNowBtn.classList.toggle('hidden', !status.user);
+      els.syncRecoveryBtn.classList.toggle('hidden', !appStorage.getItem('pbl_timetracker_sync_recovery'));
     }
   });
   els.syncNowBtn.addEventListener('click', () => syncClient.sync());
@@ -1952,14 +2095,18 @@ function initializeSync() {
   els.syncUseCloudBtn.addEventListener('click', () => resolve(true));
   els.syncUseLocalBtn.addEventListener('click', () => resolve(false));
   els.syncRecoveryBtn.addEventListener('click', () => {
-    const raw = localStorage.getItem('pbl_timetracker_sync_recovery');
+    const raw = appStorage.getItem('pbl_timetracker_sync_recovery');
     if (!raw) return;
     const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = url; link.download = `daily-conflict-backup-${todayDateStr()}.json`; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   window.addEventListener('online', () => syncClient.sync());
-  window.addEventListener('offline', () => setAppStatus('오프라인 · 변경은 이 기기에 보관됩니다.', 'offline'));
+  window.addEventListener('offline', () => {
+    const message = '오프라인 · 변경은 이 기기에 보관됩니다.';
+    els.syncStatus.textContent = message;
+    setAppStatus(message, 'offline');
+  });
   window.addEventListener('storage', event => { if (event.key && isBackupKey(event.key)) syncClient.sync(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncClient.sync(); });
   setInterval(() => { if (document.visibilityState === 'visible') syncClient.sync(); }, 15000);
@@ -1976,6 +2123,7 @@ function validTimer(value) {
   const finite = (number) => typeof number === 'number' && Number.isFinite(number);
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   if (!['stopwatch', 'pomodoro'].includes(value.mode) || typeof value.title !== 'string' || typeof value.category !== 'string' || !finite(value.startedAt)) return false;
+  if (value.recordDate !== undefined && !isValidDateKey(value.recordDate)) return false;
   if (value.mode === 'stopwatch') return true;
   return ['focus', 'break'].includes(value.phase) && finite(value.phaseStartedAt) && (value.pausedAt === null || finite(value.pausedAt))
     && Number.isInteger(value.focusMin) && value.focusMin >= TIMER_FOCUS_RANGE[0] && value.focusMin <= TIMER_FOCUS_RANGE[1]
@@ -1989,8 +2137,8 @@ function readTimer() {
 
 // Written directly (not via writeRecords): the running timer is not a record and never syncs.
 function writeTimer(state) {
-  if (state === null) localStorage.removeItem(TIMER_KEY);
-  else localStorage.setItem(TIMER_KEY, JSON.stringify(state));
+  if (state === null) appStorage.removeItem(TIMER_KEY);
+  else appStorage.setItem(TIMER_KEY, JSON.stringify(state));
 }
 
 function readTimerPrefs() {
@@ -2006,7 +2154,7 @@ function readTimerPrefs() {
 }
 
 function saveTimerPrefs(patch) {
-  try { localStorage.setItem(TIMER_PREFS_KEY, JSON.stringify({ ...readTimerPrefs(), ...patch })); } catch (error) { /* preferences are optional */ }
+  try { appStorage.setItem(TIMER_PREFS_KEY, JSON.stringify({ ...readTimerPrefs(), ...patch })); } catch (error) { /* preferences are optional */ }
 }
 
 function timerClock(ms) {
@@ -2026,7 +2174,16 @@ function timerPhaseMs(state) {
   return (state.phase === 'focus' ? state.focusMin : state.breakMin) * 60000;
 }
 
-// An entry always belongs to the day the session started; entrySpan wraps past midnight, and a span of 24h or more is clamped.
+function timerRecordDate(state, startMs = state.startedAt) {
+  const start = new Date(state.startedAt);
+  const session = new Date(startMs);
+  const dayNumber = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  const date = dateFromKey(state.recordDate || keyFromDate(start));
+  date.setDate(date.getDate() + dayNumber(session) - dayNumber(start));
+  return keyFromDate(date);
+}
+
+// Preserve the chosen calendar date while measuring elapsed time with actual timestamps.
 function timerEntryInput(state, title, startMs, endMs) {
   const end = Math.min(endMs, startMs + (DAY_MINUTES - 1) * 60000);
   if (end - startMs < 60000) return null;
@@ -2034,7 +2191,7 @@ function timerEntryInput(state, title, startMs, endMs) {
   const endTime = timeOfDay(end);
   if (startTime === endTime) return null;
   const category = allCategoryKeys().includes(state.category) ? state.category : 'other';
-  return { id: `t${startMs}`, title, category, date: keyFromDate(new Date(startMs)), startTime, endTime, status: 'done' };
+  return { id: `t${startMs}`, title, category, date: timerRecordDate(state, startMs), startTime, endTime, status: 'done' };
 }
 
 function timerDefaultTitle(state) {
@@ -2090,7 +2247,9 @@ function startTimer(input, now = nowMs()) {
   const title = typeof input.title === 'string' ? input.title.trim() : '';
   if (title.length > 80) throw new Error('활동은 80자 이내로 입력하세요.');
   if (!allCategoryKeys().includes(input.category)) throw new Error('분류를 선택하세요.');
-  const state = { mode, title, category: input.category, startedAt: now };
+  const recordDate = input.date === undefined ? keyFromDate(new Date(now)) : input.date;
+  if (!isValidDateKey(recordDate)) throw new Error('기록할 날짜를 확인하세요.');
+  const state = { mode, title, category: input.category, startedAt: now, recordDate };
   if (mode === 'pomodoro') {
     const focusMin = Number(input.focusMin);
     const breakMin = Number(input.breakMin);
@@ -2257,7 +2416,7 @@ function renderTimer(state, now = nowMs()) {
   els.timerBar.classList.toggle('hidden', !running);
   els.timerSetup.classList.toggle('hidden', running);
   els.timerRunning.classList.toggle('hidden', !running);
-    els.homeTimerLabel.textContent = running ? '타이머 실행 중 · 열어서 확인' : '타이머 · 포모도로 시작';
+  els.homeTimerLabel.textContent = running ? '타이머 실행 중 · 열어서 확인' : '타이머 · 포모도로 시작';
   if (!running) {
     document.title = timerBaseTitle;
     return;
@@ -2270,11 +2429,14 @@ function renderTimer(state, now = nowMs()) {
   els.timerBarPhase.textContent = `${categoryLabel(state.category)} · ${view.label}`;
   els.timerBarClock.textContent = view.clock;
   els.timerPhase.textContent = view.label;
-  els.timerPhase.classList.toggle('is-break', view.phase === 'break');
+  els.timerDial.dataset.mode = state.mode;
+  els.timerDial.dataset.phase = view.phase;
+  els.timerDial.dataset.paused = String(view.paused);
+  els.timerDial.style.setProperty('--remaining', `${view.progress === null ? 0 : (1 - view.progress) * 100}%`);
+  els.timerClock.setAttribute('aria-label', view.progress === null ? '경과 시간' : '남은 시간');
   els.timerClock.textContent = view.clock;
   els.timerDetail.textContent = view.detail;
-  els.timerProgress.classList.toggle('hidden', view.progress === null);
-  els.timerProgressBar.style.width = `${Math.round((view.progress || 0) * 100)}%`;
+  els.timerRunDate.textContent = `기록 날짜 ${timerRecordDate(state, state.mode === 'pomodoro' ? state.phaseStartedAt : state.startedAt)}`;
   els.timerPauseBtn.classList.toggle('hidden', state.mode !== 'pomodoro');
   els.timerSkipBtn.classList.toggle('hidden', state.mode !== 'pomodoro');
   els.timerPauseBtn.textContent = view.paused ? '이어하기' : '일시정지';
@@ -2333,7 +2495,7 @@ function syncTimerUI() {
 
 function readTimerForm() {
   const mode = els.timerSetup.querySelector('input[name="timer-mode"]:checked');
-  return { mode: mode ? mode.value : 'stopwatch', title: els.timerTitleInput.value, category: els.timerCategoryInput.value,
+  return { mode: mode ? mode.value : 'stopwatch', title: els.timerTitleInput.value, category: els.timerCategoryInput.value, date: els.timerDateInput.value,
     focusMin: els.timerFocusInput.value.trim() === '' ? NaN : Number(els.timerFocusInput.value),
     breakMin: els.timerBreakInput.value.trim() === '' ? NaN : Number(els.timerBreakInput.value) };
 }
@@ -2341,6 +2503,27 @@ function readTimerForm() {
 function updateTimerModeFields() {
   const mode = els.timerSetup.querySelector('input[name="timer-mode"]:checked');
   els.timerPomoFields.classList.toggle('hidden', !mode || mode.value !== 'pomodoro');
+  for (const button of els.timerPresets.querySelectorAll('button')) {
+    const preset = TIMER_PRESETS[Number(button.dataset.preset)];
+    button.setAttribute('aria-pressed', String(Number(els.timerFocusInput.value) === preset.focusMin && Number(els.timerBreakInput.value) === preset.breakMin));
+  }
+}
+
+function renderTimerPresets() {
+  els.timerPresets.replaceChildren(...TIMER_PRESETS.map((preset, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'timer-preset';
+    button.dataset.preset = String(index);
+    button.textContent = `${preset.focusMin}분`;
+    button.setAttribute('aria-label', `집중 ${preset.focusMin}분, 휴식 ${preset.breakMin}분`);
+    button.addEventListener('click', () => {
+      els.timerFocusInput.value = String(preset.focusMin);
+      els.timerBreakInput.value = String(preset.breakMin);
+      updateTimerModeFields();
+    });
+    return button;
+  }));
 }
 
 function renderTimerRecent() {
@@ -2364,6 +2547,8 @@ function openTimerModal() {
   els.aiFab.setAttribute('aria-expanded', 'false');
   populateCategorySelect(els.timerCategoryInput, { selected: prefs.category });
   if (!state) {
+    els.timerDateInput.value = selectedDate;
+    renderTimerPresets();
     const radio = els.timerSetup.querySelector(`input[name="timer-mode"][value="${prefs.mode}"]`);
     if (radio) radio.checked = true;
     els.timerFocusInput.value = String(prefs.focusMin);
@@ -2507,41 +2692,66 @@ function gapSlot(gap) {
 
 function shortHours(minutes) {
   if (minutes < 60) return `${minutes}분`;
-  return `${Number((minutes / 60).toFixed(1))}시간`;
+  return `${Number((minutes / 60).toFixed(1))}h`;
 }
 
 function weekChartData(dates = currentWeekKeys()) {
-  return dates.map(date => ({ date, label: WEEKDAY_LABELS[dateFromKey(date).getDay()], minutes: summarizeDay(loadEntries(date)).totalMinutes }));
+  return dates.map(date => {
+    const { totalMinutes, minutesByCategory } = summarizeDay(loadEntries(date));
+    return { date, label: WEEKDAY_LABELS[dateFromKey(date).getDay()], minutes: totalMinutes, minutesByCategory };
+  });
 }
 
-function renderWeekChart(dates) {
+function renderWeekChart(dates, totals) {
   if (!els.weekChart || typeof els.weekChart.replaceChildren !== 'function') return;
   const data = weekChartData(dates);
-  const max = Math.max(0, ...data.map(item => item.minutes));
+  const max = Math.max(60, ...data.map(item => item.minutes));
+  const scale = Math.ceil(max / 60) * 60;
+  const ranked = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
+  const groups = ranked.slice(0, 3).map(key => ({ keys: [key], label: categoryLabel(key) }));
+  if (ranked.length > 3) groups.push({ keys: ranked.slice(3), label: '그 외' });
   els.weekChart.replaceChildren();
+  els.weekChartLegend.replaceChildren();
+  groups.forEach((group, index) => {
+    const item = document.createElement('li');
+    const swatch = document.createElement('span');
+    swatch.className = `chart-swatch chart-tone-${index}`;
+    item.append(swatch, group.label);
+    els.weekChartLegend.appendChild(item);
+  });
+  els.weekChartHint.textContent = ranked.length ? '막대를 누르면 그날 일정으로 이동해요.' : '이 주에는 집계할 시간 기록이 없어요.';
   data.forEach(item => {
     const column = document.createElement('button');
     column.type = 'button';
     column.className = 'chart-col';
     column.classList.toggle('is-selected', item.date === selectedDate);
-    const text = `${item.date.slice(5).replace('-', '/')} (${item.label}) ${item.minutes ? formatHours(item.minutes) : '기록 없음'}`;
-    column.title = text;
-    column.setAttribute('aria-label', `${text}, 이 날 일정 보기`);
+    const segments = groups.map(group => group.keys.reduce((sum, key) => sum + (item.minutesByCategory[key] || 0), 0));
+    const breakdown = groups.map((group, index) => segments[index] ? `${group.label} ${formatHours(segments[index])}` : '').filter(Boolean);
+    const text = `${formatDateLabel(item.date)} · ${item.minutes ? formatHours(item.minutes) : '시간 기록 없음'}`;
+    column.title = [text, ...breakdown].join('\n');
+    column.setAttribute('aria-label', [text, ...breakdown, '일정 열기'].join(', '));
     const value = document.createElement('span');
     value.className = 'chart-value';
-    if (item.minutes && item.minutes === max) value.textContent = shortHours(item.minutes);
+    value.textContent = item.minutes ? shortHours(item.minutes) : '–';
     const track = document.createElement('span');
     track.className = 'chart-track';
-    const bar = document.createElement('span');
-    bar.className = 'chart-bar';
-    bar.style.height = max ? `${Math.max(item.minutes ? 3 : 0, item.minutes / max * 100)}%` : '0%';
-    track.appendChild(bar);
+    segments.forEach((minutes, index) => {
+      if (!minutes) return;
+      const segment = document.createElement('span');
+      segment.className = `chart-segment chart-tone-${index}`;
+      segment.style.height = `${minutes / scale * 100}%`;
+      track.appendChild(segment);
+    });
     const label = document.createElement('span');
     label.className = 'chart-label';
     label.textContent = item.label;
+    const date = document.createElement('span');
+    date.className = 'chart-date';
+    date.textContent = String(Number(item.date.slice(8)));
     column.appendChild(value);
     column.appendChild(track);
     column.appendChild(label);
+    column.appendChild(date);
     column.addEventListener('click', () => { selectDate(item.date); setAppView('daily'); });
     els.weekChart.appendChild(column);
   });
@@ -2570,12 +2780,31 @@ function monthLevel(minutes) {
 
 function monthSummary(monthKey) {
   const days = monthDates(monthKey).map(date => {
-    const minutes = summarizeDay(loadEntries(date)).totalMinutes;
-    return { date, minutes, level: monthLevel(minutes) };
+    const entries = loadEntries(date);
+    const minutes = summarizeDay(entries).totalMinutes;
+    return { date, minutes, level: monthLevel(minutes), count: entries.length };
   });
   const totalMinutes = days.reduce((sum, day) => sum + day.minutes, 0);
   const recordedDays = days.filter(day => day.minutes > 0).length;
   return { monthKey, days, totalMinutes, recordedDays, leadingBlanks: dateFromKey(days[0].date).getDay() };
+}
+
+function renderMonthPreview(day) {
+  monthPreviewDate = day.date;
+  els.monthPreviewTitle.textContent = formatDateLabel(day.date);
+  els.monthPreviewSummary.textContent = day.count ? `활동 ${day.count}개 · 합산 ${formatHours(day.minutes)}` : '이 날짜에 기록이 없어요.';
+  const entries = loadEntries(day.date).slice().sort((a, b) => (a.startTime || '99:99').localeCompare(b.startTime || '99:99'));
+  els.monthPreviewList.replaceChildren(...entries.slice(0, 3).map(entry => {
+    const item = document.createElement('li');
+    const title = document.createElement('strong');
+    title.textContent = entry.title;
+    const detail = document.createElement('span');
+    const time = entry.startTime ? `${entry.startTime}${entry.endTime ? ` ~ ${entry.endTime}` : ''}` : '시간 미지정';
+    const status = entry.status === 'missed' ? ' · 못 했어요' : entry.status === 'done' ? ' · 완료' : '';
+    detail.textContent = `${time} · ${categoryLabel(entry.category)}${status}`;
+    item.append(title, detail);
+    return item;
+  }));
 }
 
 function renderMonth() {
@@ -2584,8 +2813,9 @@ function renderMonth() {
   const [y, m] = summary.monthKey.split('-').map(Number);
   els.monthLabel.textContent = `${y}년 ${m}월`;
   els.monthSummary.textContent = summary.recordedDays
-    ? `기록한 날 ${summary.recordedDays}일 · 합산 ${formatHours(summary.totalMinutes)} · 기록한 날 평균 ${formatHours(Math.round(summary.totalMinutes / summary.recordedDays))}`
+    ? `시간 기록 ${summary.recordedDays}일 · 합산 ${formatHours(summary.totalMinutes)}`
     : '이 달에는 시간 기록이 없어요.';
+  const current = summary.days.find(day => day.date === (monthPreviewDate || selectedDate)) || summary.days[0];
   els.monthGrid.replaceChildren();
   WEEKDAY_LABELS.forEach(name => {
     const head = document.createElement('span');
@@ -2598,25 +2828,29 @@ function renderMonth() {
     const cell = document.createElement('button');
     cell.type = 'button';
     cell.className = `month-cell level-${day.level}`;
-    cell.classList.toggle('is-selected', day.date === selectedDate);
-    cell.classList.toggle('is-today', day.date === todayDateStr());
+    if (day.date === todayDateStr()) cell.setAttribute('aria-current', 'date');
+    cell.classList.toggle('has-untimed', day.count > 0 && !day.minutes);
+    cell.setAttribute('aria-pressed', String(day.date === current.date));
     const num = document.createElement('span');
     num.className = 'month-day';
     num.textContent = String(Number(day.date.slice(8)));
-    const value = document.createElement('span');
-    value.className = 'month-value';
-    value.textContent = day.minutes ? shortHours(day.minutes) : '';
     cell.appendChild(num);
-    cell.appendChild(value);
-    cell.title = `${day.date} ${day.minutes ? formatHours(day.minutes) : '기록 없음'}`;
-    cell.setAttribute('aria-label', `${formatDateLabel(day.date)} ${day.minutes ? formatHours(day.minutes) : '기록 없음'}, 이 날 일정 보기`);
-    cell.addEventListener('click', () => { selectDate(day.date); setAppView('daily'); });
+    const detail = day.count ? `활동 ${day.count}개, 합산 ${formatHours(day.minutes)}` : '기록 없음';
+    cell.title = `${day.date} ${detail}`;
+    cell.setAttribute('aria-label', `${formatDateLabel(day.date)} ${detail}`);
+    cell.addEventListener('click', () => {
+      els.monthGrid.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+      cell.setAttribute('aria-pressed', 'true');
+      renderMonthPreview(day);
+    });
     els.monthGrid.appendChild(cell);
   });
+  renderMonthPreview(current);
 }
 
 function moveMonth(offset) {
   viewMonth = shiftMonth(activeMonthKey(), offset);
+  monthPreviewDate = null;
   renderMonth();
 }
 
@@ -2701,6 +2935,8 @@ function bindEvents() {
   els.undoBtn.addEventListener('click', undoDelete);
   els.timerSetup.addEventListener('submit', (event) => { event.preventDefault(); handleTimerStart(readTimerForm()); });
   els.timerSetup.addEventListener('change', updateTimerModeFields);
+  els.timerFocusInput.addEventListener('input', updateTimerModeFields);
+  els.timerBreakInput.addEventListener('input', updateTimerModeFields);
   els.timerCloseBtn.addEventListener('click', closeTimerModal);
   els.timerOverlay.addEventListener('click', (e) => { if (e.target === els.timerOverlay) closeTimerModal(); });
   els.timerBarOpen.addEventListener('click', openTimerModal);
@@ -2716,16 +2952,25 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncTimerUI(); });
   if (window.addEventListener) window.addEventListener('storage', (event) => { if (event.key === TIMER_KEY) syncTimerUI(); });
   els.manualEntryBtn.addEventListener('click', () => openEntryEditor());
-  els.aiEntryBtn.addEventListener('click', () => { els.recordActions.classList.add('hidden'); openAiPanel(); });
+  els.aiEntryBtn.addEventListener('click', () => setAppView('chat'));
   els.searchOpenBtn.addEventListener('click', () => { els.searchOverlay.classList.remove('hidden'); renderSearch(); els.searchQuery.focus(); });
   els.searchCloseBtn.addEventListener('click', () => els.searchOverlay.classList.add('hidden'));
   els.searchForm.addEventListener('submit', renderSearch);
-  ['home', 'daily', 'journal', 'stats', 'menu'].forEach(view => {
+  ['home', 'daily', 'journal', 'chat', 'stats', 'menu'].forEach(view => {
     els[`nav${view[0].toUpperCase()}${view.slice(1)}`].addEventListener('click', () => setAppView(view));
   });
   els.homeSettingsBtn.addEventListener('click', openSettingsModal);
-  els.homeWeekBtn.addEventListener('click', () => setAppView('stats'));
-  els.homeAllStatsBtn.addEventListener('click', () => setAppView('stats'));
+  for (const button of [els.homeWeekBtn, els.homeAllStatsBtn]) {
+    button.addEventListener('click', () => { setAppView('stats'); setStatsPanel(false); });
+  }
+  els.showWeekStats.addEventListener('click', () => setStatsPanel(false));
+  els.showMonthCalendar.addEventListener('click', () => setStatsPanel(true));
+  els.monthOpenDay.addEventListener('click', () => {
+    if (!monthPreviewDate) return;
+    const date = monthPreviewDate;
+    selectDate(date);
+    setAppView('daily');
+  });
   els.goalForm.addEventListener('submit', handleGoalSubmit);
   els.goalCategory.addEventListener('change', syncGoalInput);
   els.prevWeekBtn.addEventListener('click', () => moveWeek(-1));
@@ -2746,15 +2991,19 @@ function bindEvents() {
   });
   els.modelSelect.addEventListener('change', handleModelSelectChange);
   els.aiFab.addEventListener('click', toggleRecordActions);
-  els.aiCloseBtn.addEventListener('click', closeAiPanel);
+  els.chatSettingsBtn.addEventListener('click', openSettingsModal);
+  els.chatDateInput.addEventListener('change', () => {
+    selectDate(els.chatDateInput.value);
+    els.chatDateInput.value = selectedDate;
+  });
   els.dayInput.addEventListener('input', updateSubmitEnabled);
   els.dayInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (!e.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       handleSubmit();
     }
   });
-  els.submitBtn.addEventListener('click', handleSubmit);
+  els.chatForm.addEventListener('submit', event => { event.preventDefault(); handleSubmit(); });
   els.clearDayBtn.addEventListener('click', clearSelectedDay);
   els.templatesBtn.addEventListener('click', openTemplatesModal);
   els.templatesCloseBtn.addEventListener('click', closeTemplatesModal);
@@ -2777,7 +3026,7 @@ function bindEvents() {
 
 function cacheEls() {
   [
-    'app-status', 'time-summary', 'week-chart', 'month-grid', 'month-label', 'month-summary', 'prev-month-btn', 'next-month-btn', 'ics-btn', 'entry-draft-status', 'discard-draft-btn', 'pwa-status', 'install-app-btn', 'update-app-btn',
+    'app-status', 'auth-notice', 'demo-banner', 'demo-menu-link', 'time-summary', 'week-chart', 'month-grid', 'month-label', 'month-summary', 'prev-month-btn', 'next-month-btn', 'ics-btn', 'entry-draft-status', 'discard-draft-btn', 'pwa-status', 'install-app-btn', 'update-app-btn',
     'entry-overlay', 'entry-form', 'entry-editor-title', 'entry-close-btn', 'entry-title-input', 'entry-date-input',
     'entry-category-input', 'entry-start-input', 'entry-end-input', 'entry-status-input', 'entry-error',
     'undo-banner', 'undo-message', 'undo-btn', 'record-actions', 'manual-entry-btn', 'ai-entry-btn',
@@ -2786,17 +3035,20 @@ function cacheEls() {
     'sync-recovery-btn',
     'nav-home', 'home-settings-btn', 'home-week-btn', 'home-all-stats-btn', 'home-progress-value',
     'home-progress-label', 'home-progress-bar', 'home-greeting', 'home-categories', 'home-tasks', 'home-task-count', 'goal-details',
-    'app-root', 'view-title', 'nav-daily', 'nav-journal', 'nav-stats', 'nav-menu',
-    'stats-week-range', 'stats-cards', 'goal-form', 'goal-category', 'goal-hours', 'goal-message', 'category-stats',
+    'app-root', 'view-title', 'nav-daily', 'nav-journal', 'nav-chat', 'nav-stats', 'nav-menu',
+    'stats-week-range', 'stats-cards', 'stats-extra', 'stats-week-panel', 'stats-month-panel', 'show-week-stats', 'show-month-calendar',
+    'week-chart-legend', 'week-chart-hint', 'month-preview-title', 'month-preview-summary', 'month-preview-list', 'month-open-day',
+    'goal-form', 'goal-category', 'goal-hours', 'goal-message', 'category-stats',
     'prev-week-btn', 'next-week-btn', 'today-btn', 'date-picker', 'export-btn', 'import-btn', 'import-file',
     'settings-btn', 'clear-day-btn', 'week-strip', 'week-total', 'date-text', 'motto-input',
     'timeline', 'todo-list', 'todo-empty-hint',
     'notes-input',
     'timer-bar', 'timer-bar-open', 'timer-bar-title', 'timer-bar-phase', 'timer-bar-clock', 'home-timer-btn', 'home-timer-label', 'timer-entry-btn',
-    'timer-overlay', 'timer-heading', 'timer-close-btn', 'timer-setup', 'timer-title-input', 'timer-category-input', 'timer-pomo-fields', 'timer-focus-input', 'timer-break-input',
-    'timer-recent', 'timer-recent-list', 'timer-error', 'timer-running', 'timer-phase', 'timer-clock', 'timer-progress', 'timer-progress-bar', 'timer-detail',
+    'timer-overlay', 'timer-heading', 'timer-close-btn', 'timer-setup', 'timer-title-input', 'timer-category-input', 'timer-date-input', 'timer-run-date', 'timer-presets', 'timer-pomo-fields', 'timer-focus-input', 'timer-break-input',
+    'timer-recent', 'timer-recent-list', 'timer-error', 'timer-running', 'timer-dial', 'timer-phase', 'timer-clock', 'timer-detail',
     'timer-run-title', 'timer-run-category', 'timer-pause-btn', 'timer-skip-btn', 'timer-stop-btn', 'timer-cancel-btn', 'timer-run-error', 'timer-sound-input', 'timer-announce',
-    'ai-fab', 'ai-panel', 'ai-close-btn', 'day-input', 'submit-btn', 'status-message', 'toast',
+    'ai-fab', 'ai-chat-title', 'chat-date-input', 'chat-settings-btn', 'chat-ai-access', 'chat-sign-in', 'chat-google-sign-in', 'chat-form', 'chat-empty', 'chat-log', 'day-input', 'submit-btn', 'status-message', 'toast',
+    'account-access', 'menu-google-sign-in', 'menu-chatgpt-sign-in', 'google-link-form', 'google-logout-form',
     'template-chips', 'template-chip-list',
     'categories-btn', 'categories-overlay', 'categories-close-btn', 'category-form', 'category-name-input', 'category-error', 'category-list', 'category-count',
     'templates-btn', 'templates-overlay', 'templates-close-btn', 'template-list', 'template-empty-hint',
@@ -2814,8 +3066,50 @@ function formatDateLabel(dateStr) {
   return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()} (${WEEKDAY_LABELS[d.getDay()]})`;
 }
 
+function seedDemoRecords() {
+  const schedules = [
+    [['주간 계획 정리', 'study', '10:00', '11:30'], ['동네 산책', 'exercise', '17:00', '18:00']],
+    [['전공 수업 복습', 'study', '09:00', '11:30'], ['팀 프로젝트 회의', 'work', '13:00', '15:00'], ['저녁 러닝', 'exercise', '18:30', '19:00']],
+    [['발표 자료 구성', 'work', '10:00', '13:00'], ['독서', 'rest', '20:00', '21:00']],
+    [['실습 과제 마무리', 'study', '09:30', '12:30'], ['자료 조사', 'work', '12:00', '15:00'], ['스트레칭', 'exercise', '21:00', '21:30']],
+    [['프로젝트 화면 점검', 'work', '10:00', '12:30'], ['영어 공부', 'study', '15:00', '16:30'], ['점심', 'meal', '12:30', '13:15']],
+    [['시험 범위 정리', 'study', '09:00', '12:00'], ['발표 리허설', 'work', '14:00', '16:00'], ['헬스장', 'exercise', '18:00', '19:30']],
+    [['오전 산책', 'exercise', '09:00', '10:00'], ['책 읽기', 'rest', '16:00', '17:30']]
+  ];
+  const week = currentWeekKeys();
+  const previousWeek = week.map(key => {
+    const date = dateFromKey(key);
+    date.setDate(date.getDate() - 7);
+    return keyFromDate(date);
+  });
+  const month = monthDates(TODAY_KEY.slice(0, 7)).filter((date, index) => index % 5 !== 2 && index % 5 !== 4);
+  const dates = new Set([...month, ...previousWeek.filter((date, index) => index % 2), ...week]);
+  const records = [];
+  for (const date of dates) {
+    const entries = schedules[dateFromKey(date).getDay()].map(([title, category, startTime, endTime], index) => ({
+      id: `sample-${date}-${index}`, title, category, startTime, endTime, status: title === '발표 리허설' ? null : 'done', createdAt: `${date}T09:00:00Z`
+    }));
+    if (date === TODAY_KEY) entries.push({ id: 'sample-today-todo', title: '발표 순서 확인', category: 'work', startTime: null, endTime: null, status: null, createdAt: `${date}T09:00:00Z` });
+    records.push([entriesStorageKey(date), entries]);
+    records.push([dayMetaStorageKey(date), { motto: '오늘 할 일부터 차근차근.', notes: '집중 시간과 쉬는 시간을 나눠 두니 계획대로 진행하기 쉬웠다.' }]);
+  }
+  records.push([goalsStorageKey(), { study: 720, work: 600, exercise: 180 }]);
+  records.push([TEMPLATES_KEY, [{ id: 'sample-morning', name: '오전 공부 루틴', entries: [
+    { title: '전공 개념 복습', category: 'study', startTime: '09:00', endTime: '10:30' }
+  ] }]]);
+  writeRecords(records);
+}
+
 function init() {
   cacheEls();
+  if (DEMO_MODE) {
+    seedDemoRecords();
+    els.demoBanner.classList.remove('hidden');
+    els.appStatus.classList.add('hidden');
+    els.demoMenuLink.classList.add('hidden');
+    els.templateAiBtn.disabled = true;
+    els.pwaStatus.textContent = '앱 설치는 일반 모드에서 사용할 수 있어요.';
+  }
   els.dateText.textContent = formatDateLabel(selectedDate);
   bindEvents();
   render();
@@ -2825,10 +3119,12 @@ function init() {
   updateSubmitEnabled();
   const draft = readDrafts().template;
   if (draft) { els.templateNameInput.value = draft.name || ''; els.templateTextInput.value = draft.text || ''; }
-  setAppStatus('이 기기에 저장됨');
+  setAppStatus(DEMO_MODE ? '시연 모드 · 실제 기록에 저장되지 않아요.' : '이 기기에 저장됨');
   initTimer();
   initializeSync();
-  if (window.DailyPWA) window.DailyPWA.initialize({ status: els.pwaStatus, install: els.installAppBtn, update: els.updateAppBtn, saveDrafts: () => saveManualDraft() && saveAiDraft() });
+  restoreAuthView();
+  loadGoogleSignIn();
+  if (!DEMO_MODE && window.DailyPWA) window.DailyPWA.initialize({ status: els.pwaStatus, install: els.installAppBtn, update: els.updateAppBtn, saveDrafts: () => saveManualDraft() && saveAiDraft() });
 }
 
 init();

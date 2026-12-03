@@ -7,6 +7,7 @@
 전체 요구사항/아키텍처 결정은 `report/PRD.md` 참고.
 
 ## Progress
+- [x] Compact home category cards show one category label, elapsed time and weekly goal without the unused art panel. Timer setup validates a selected record date; calendar offsets preserve midnight and year rollover, with legacy state fallback. Pomodoro presets: 10/2, 15/3, 20/5, 25/5, 45/10 and 50/10 minutes. 61 unit tests and the updated browser flow pass.
 - [x] Gaps, charts, month view, .ics (batch 3 of 3): pure `dayGaps`/`weekChartData`/`monthSummary`/`buildIcs` (tested in vm).
       Gaps use `intervalForEntry` (missed excluded, overlaps merged, >= `GAP_MIN_MINUTES`). Charts use one sage hue because the
       pastel category colors fail chart-palette separation checks. `viewMonth` resets on `selectDate`; `.ics` exports that month.
@@ -91,7 +92,7 @@ LLM 호출만 예외적으로 외부 API(OpenRouter)를 브라우저에서 직�
     한 번만 계산하며 `overlapInfo`는 인접 날짜까지 확인한다. `setAppView`는 메뉴를 전환한다.
   - `renderWeek`/`summarizeDay`/`selectDate` — 이번 주 일~토 스트립.
     모든 읽기/쓰기는 `selectedDate`(기본값 `TODAY_KEY`) 기준이다.
-  - `normalizeReflection`/`mergeReflection`, `loadDayMeta`/`saveDayMeta`
+  - `normalizeReflection`/`saveAiResult`, `loadDayMeta`/`saveDayMeta`
     (키 `pbl_timetracker_day_<YYYY-MM-DD>`) — 다짐/느낀 점 저장. 느낀 점은
     AI 결과를 기존 내용 뒤에 덧붙인다. `cycleStatus` — ○/✕/비움 순환.
   - 템플릿(`loadTemplates`/`saveTemplates`, 키 `pbl_timetracker_templates`,

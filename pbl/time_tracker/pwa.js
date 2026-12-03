@@ -30,6 +30,8 @@
       const showUpdate = () => {
         if (registration.waiting && root.navigator.serviceWorker.controller) {
           update.classList.remove('hidden'); status.textContent = '새 버전이 준비됐어요. 작성 중인 내용은 보관한 뒤 적용합니다.';
+          const section = update.closest('details');
+          if (section) section.open = true;
         }
       };
       registration.addEventListener('updatefound', () => {

@@ -71,6 +71,54 @@ async function run() {
     }
     const a = await device(430);
     await until(a, 'typeof syncClient !== "undefined" && syncClient && syncClient.state.owner && !syncClient.running');
+    await a.evaluate('setAppView("daily"); selectDate("2026-11-25"); document.getElementById("ai-fab").click(); document.getElementById("timer-entry-btn").click()');
+    assert.equal(await a.evaluate('document.getElementById("timer-date-input").value'), '2026-11-25');
+    await a.evaluate('document.querySelector("input[name=timer-mode][value=pomodoro]").click()');
+    for (const [index, focus, rest] of [[0, 10, 2], [1, 15, 3], [2, 20, 5], [3, 25, 5], [4, 45, 10], [5, 50, 10]]) {
+      await a.evaluate(`document.querySelectorAll(".timer-preset")[${index}].click()`);
+      assert.deepEqual(await a.evaluate('[Number(els.timerFocusInput.value), Number(els.timerBreakInput.value)]'), [focus, rest]);
+      assert.equal(await a.evaluate('document.querySelectorAll(".timer-preset[aria-pressed=true]").length'), 1);
+    }
+    await input(a, 'timer-focus-input', '18');
+    assert.equal(await a.evaluate('document.querySelectorAll(".timer-preset[aria-pressed=true]").length'), 0);
+    await a.evaluate('document.querySelectorAll(".timer-preset")[3].click()');
+    const timerShot = await a.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(artifacts, 'timer-templates.png'), Buffer.from(timerShot.data, 'base64'));
+    await input(a, 'timer-date-input', '');
+    await a.evaluate('document.getElementById("timer-setup").requestSubmit()');
+    assert.equal(await a.evaluate('readTimer()'), null);
+    assert.match(await a.evaluate('els.timerError.textContent'), /날짜/);
+    await input(a, 'timer-date-input', '2026-11-25');
+    await a.evaluate('document.getElementById("timer-setup").requestSubmit()');
+    assert.equal(await a.evaluate('readTimer().recordDate'), '2026-11-25');
+    assert.match(await a.evaluate('els.timerRunDate.textContent'), /2026-11-25/);
+    const readDial = (phase, seconds, paused = false) => a.evaluate(`(() => {
+      const state = readTimer();
+      state.phase = ${JSON.stringify(phase)};
+      state.phaseStartedAt = state.startedAt;
+      state.pausedAt = ${paused ? `state.startedAt + ${seconds * 1000}` : 'null'};
+      renderTimer(state, state.startedAt + ${(seconds + (paused ? 90 : 0)) * 1000});
+      return [els.timerClock.textContent, els.timerDial.style.getPropertyValue('--remaining'), els.timerDial.dataset.phase, els.timerDial.dataset.paused];
+    })()`);
+    assert.deepEqual(await readDial('focus', 0), ['25:00', '100%', 'focus', 'false']);
+    assert.deepEqual(await readDial('focus', 750), ['12:30', '50%', 'focus', 'false']);
+    assert.deepEqual(await readDial('focus', 750, true), ['12:30', '50%', 'focus', 'true']);
+    assert.deepEqual(await readDial('break', 60), ['04:00', '80%', 'break', 'false']);
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
+    assert.equal(await a.evaluate('document.documentElement.scrollWidth <= innerWidth && els.timerDial.clientWidth === els.timerDial.clientHeight'), true);
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 430, height: 940, deviceScaleFactor: 1, mobile: true });
+    await readDial('focus', 420);
+    assert.match(await a.evaluate('els.timerRunDate.textContent'), /2026-11-25/);
+    const dialShot = await a.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(artifacts, 'pomodoro-dial.png'), Buffer.from(dialShot.data, 'base64'));
+    await a.send('Page.reload');
+    await until(a, 'typeof syncClient !== "undefined" && syncClient && !syncClient.running');
+    await a.evaluate('document.getElementById("home-timer-btn").click()');
+    assert.equal(await a.evaluate('readTimer().recordDate'), '2026-11-25');
+    await a.evaluate('document.getElementById("timer-cancel-btn").click(); closeTimerModal(); selectDate(todayDateStr()); setAppView("home")');
+    assert.equal(await a.evaluate('document.querySelectorAll(".focus-art, .focus-mark").length'), 0);
+    const homeShot = await a.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(artifacts, 'compact-home-cards.png'), Buffer.from(homeShot.data, 'base64'));
     await a.evaluate('document.getElementById("ai-fab").click(); document.getElementById("manual-entry-btn").click()');
     await input(a, 'entry-title-input', '새로고침 뒤에도 이어 쓰는 초안');
     await a.evaluate('document.getElementById("entry-close-btn").click()');
@@ -120,6 +168,7 @@ async function run() {
     preview.bumpWorker();
     await a.evaluate('navigator.serviceWorker.getRegistration().then(registration => registration.update())');
     await until(a, '!document.getElementById("update-app-btn").classList.contains("hidden")');
+    assert.equal(await a.evaluate('els.updateAppBtn.closest("details").open'), true);
     shot = await a.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(artifacts, 'pwa-update.png'), Buffer.from(shot.data, 'base64'));
     await a.evaluate('window.__beforeUpdateMarker = true; document.getElementById("update-app-btn").click()');
     await until(a, 'typeof window.__beforeUpdateMarker === "undefined" && typeof syncClient !== "undefined" && syncClient && document.getElementById("entry-overlay").classList.contains("hidden")');
@@ -129,7 +178,37 @@ async function run() {
     await input(a, 'search-query', '오프라인'); await a.evaluate('document.getElementById("search-form").requestSubmit()');
     assert.equal(await a.evaluate('document.querySelectorAll(".search-result").length'), 1);
     await a.evaluate('document.getElementById("search-close-btn").click(); document.getElementById("nav-stats").click()');
-    assert.equal(await a.evaluate('document.querySelectorAll(".stat-card").length'), 6);
+    assert.equal(await a.evaluate('document.querySelectorAll(".stat-card").length'), 4);
+    await a.evaluate(`(() => {
+      const fixtures = [
+        ['2026-11-09', [['study', '전공 복습', '09:00', '11:00'], ['work', '팀 회의', '13:00', '14:30']]],
+        ['2026-11-11', [['study', '과제 정리', '09:00', '12:00'], ['exercise', '러닝', '18:00', '19:00']]],
+        ['2026-11-12', [['work', '발표 준비', '10:00', '13:30'], ['rest', '독서', '15:00', '16:30'], ['exercise', '산책', '17:00', '17:30']]],
+        ['2026-11-13', [['study', '주간 복습', '10:00', '11:30'], ['work', '문서 정리', '12:00', '13:30']]],
+        ['2026-11-14', [['rest', '영화 보기', '19:00', '21:00']]]
+      ];
+      fixtures.forEach(([date, entries]) => localStorage.setItem(entriesStorageKey(date), JSON.stringify(entries.map(([category, title, startTime, endTime], i) => ({
+        id: date + '-chart-' + i, title, category, startTime, endTime, status: 'done', createdAt: new Date().toISOString()
+      })))));
+      selectDate('2026-11-12');
+    })()`);
+    assert.equal(await a.evaluate('els.weekChartLegend.children.length'), 4);
+    assert.equal(await a.evaluate('els.weekChart.querySelectorAll(".chart-col").length'), 7);
+    assert.equal(await a.evaluate('els.weekChart.querySelectorAll(".chart-col.is-selected .chart-segment").length'), 3);
+    await a.evaluate('els.showMonthCalendar.click()');
+    assert.equal(await a.evaluate('els.statsWeekPanel.hidden && !els.statsMonthPanel.hidden'), true);
+    assert.match(await a.evaluate('els.monthPreviewList.textContent'), /발표 준비/);
+    await a.evaluate('els.monthGrid.querySelector(\'[title^="2026-11-09 "]\').click()');
+    assert.equal(await a.evaluate('els.appRoot.dataset.view'), 'stats');
+    assert.match(await a.evaluate('els.monthPreviewList.textContent'), /전공 복습/);
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
+    assert.equal(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 430, height: 940, deviceScaleFactor: 1, mobile: true });
+    const calendarShot = await a.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(artifacts, 'mobile-calendar.png'), Buffer.from(calendarShot.data, 'base64'));
+    await a.evaluate('els.monthOpenDay.click()');
+    assert.deepEqual(await a.evaluate('[els.appRoot.dataset.view, selectedDate]'), ['daily', '2026-11-09']);
+    await a.evaluate('els.navStats.click(); els.showWeekStats.click()');
     const manifest = await a.send('Page.getAppManifest'); assert.equal(manifest.errors.length, 0);
     const cached = await a.evaluate('caches.keys().then(async names => (await Promise.all(names.map(async name => (await (await caches.open(name)).keys()).map(request => new URL(request.url).pathname)))).flat())');
     assert.equal(cached.some(key => key.startsWith('/api/')), false);
@@ -148,8 +227,68 @@ async function run() {
       await b.send('Emulation.setDeviceMetricsOverride', { width, height: 940, deviceScaleFactor: 1, mobile: true });
       assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
     }
+    await a.evaluate(`document.getElementById('ai-fab').click(); document.getElementById('ai-entry-btn').click();
+      saveSettings({ apiKey: 'browser-test', model: DEFAULT_MODEL }); updateAiConnection();
+      selectDate('2026-11-25'); callOpenRouter = () => new Promise(resolve => { window.finishAi = resolve; });`);
+    await input(a, 'day-input', '9시부터 10시까지 공부했어');
+    await a.evaluate('els.chatForm.requestSubmit()');
+    assert.match(await a.evaluate('els.chatLog.textContent'), /정리하고 있어요/);
+    await input(a, 'chat-date-input', '2026-11-26');
+    await a.evaluate('els.chatDateInput.dispatchEvent(new Event("change"))');
+    await input(a, 'day-input', '다음 날 초안');
+    await a.evaluate(`window.finishAi({ entries: [{ title: '<공부>', category: 'study', startTime: '09:00', endTime: '10:00', status: 'done' }], reflection: { notes: '집중이 잘 됐다' } })`);
+    await until(a, '!isSubmitting');
+    assert.equal(await a.evaluate('els.dayInput.value'), '다음 날 초안');
+    assert.equal(await a.evaluate('els.chatLog.textContent'), '');
+    await a.evaluate('selectDate("2026-11-25")');
+    assert.equal(await a.evaluate('els.dayInput.value'), '');
+    assert.match(await a.evaluate('els.chatLog.textContent'), /<공부>.*집중이 잘 됐다/s);
+    assert.equal(await a.evaluate('els.chatLog.querySelectorAll("li").length'), 1);
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
+    assert.equal(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 430, height: 940, deviceScaleFactor: 1, mobile: true });
+    const chatShot = await a.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(artifacts, 'ai-chat.png'), Buffer.from(chatShot.data, 'base64'));
+    await a.evaluate('els.chatLog.querySelector("button").click()');
+    assert.equal(await a.evaluate('els.appRoot.dataset.view'), 'daily');
+    assert.equal(await a.evaluate('selectedDate'), '2026-11-25');
+    assert.equal(await a.evaluate('loadEntries(selectedDate).filter(entry => entry.title === "<공부>").length'), 1);
+    await a.evaluate('els.navChat.click(); selectDate("2026-11-26")');
+    assert.equal(await a.evaluate('els.dayInput.value'), '다음 날 초안');
+    await a.evaluate('els.navMenu.click(); syncClient.user.authProvider = "google"; renderAccountActions()');
+    assert.equal(await a.evaluate('els.accountAccess.open || els.exportBtn.closest("details").open'), false, 'Account and backup settings start collapsed');
+    assert.equal(await a.evaluate('els.accountAccess.classList.contains("hidden")'), false);
+    assert.equal(await a.evaluate('els.exportBtn.getClientRects().length'), 0, 'Backup is hidden until the user opens Data management');
+    await a.evaluate('els.exportBtn.closest("details").querySelector("summary").click()');
+    assert.equal(await a.evaluate('els.exportBtn.getClientRects().length > 0'), true);
+    await a.evaluate('els.exportBtn.closest("details").querySelector("summary").click()');
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
+    assert.equal(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 430, height: 940, deviceScaleFactor: 1, mobile: true });
+    const menuShot = await a.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(artifacts, 'compact-menu.png'), Buffer.from(menuShot.data, 'base64'));
+    await a.evaluate('localStorage.setItem(dayMetaStorageKey(todayDateStr()), JSON.stringify({motto:"normal mode sentinel",notes:""}))');
+    await a.send('Page.navigate', { url: `${preview.origin}/?demo=1&view=stats` });
+    await until(a, 'typeof DEMO_MODE !== "undefined" && DEMO_MODE && els.appRoot.dataset.view === "stats"');
+    assert.equal(await a.evaluate('syncClient === null && !ENV_CONFIG.apiKey && !ENV_CONFIG.cloudSync'), true);
+    assert.equal(await a.evaluate('els.demoBanner.classList.contains("hidden")'), false);
+    assert.equal(await a.evaluate('summarizeWeek().recordedDays === 7 && loadGoals().study > 0'), true);
+    assert.equal(await a.evaluate('(() => { const stats = summarizeWeek(); return stats.totalMinutes > stats.uniqueMinutes && stats.uniqueMinutes > stats.completedMinutes; })()'), true);
+    assert.ok(await a.evaluate('els.weekChart.querySelectorAll(".chart-segment").length > 7'));
+    assert.notEqual(await a.evaluate('loadDayMeta(todayDateStr()).motto'), 'normal mode sentinel');
+    await a.evaluate('commitEntry({title:"샘플 기록 수정", date: todayDateStr(), category:"study", status:"done"})');
+    assert.equal(await a.evaluate('loadEntries(todayDateStr()).some(entry => entry.title === "샘플 기록 수정")'), true);
+    assert.equal(await a.evaluate('JSON.parse(localStorage.getItem(dayMetaStorageKey(todayDateStr()))).motto'), 'normal mode sentinel');
+    assert.equal(await a.evaluate('localStorage.getItem(entriesStorageKey(todayDateStr()))?.includes("샘플 기록 수정") || false'), false);
+    await a.evaluate('els.navChat.click(); els.dayInput.value = "시연 테스트"; updateSubmitEnabled()');
+    assert.equal(await a.evaluate('els.submitBtn.disabled'), true);
+    await a.send('Page.reload');
+    await until(a, 'typeof DEMO_MODE !== "undefined" && DEMO_MODE && els.appRoot.dataset.view === "stats"');
+    assert.equal(await a.evaluate('loadEntries(todayDateStr()).some(entry => entry.title === "샘플 기록 수정")'), false);
+    const demoShot = await a.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(artifacts, 'demo-data.png'), Buffer.from(demoShot.data, 'base64'));
     const report = { passed: true, browser: version.Browser, identity: 'synthetic local account', physicalDevicesTested: false,
-      scenarios: ['draft after reload', 'midnight full duration', 'two device sync', 'offline reload and edit', 'simultaneous conflict choice and recovery', 'delete undo', 'update preserves draft', 'search', 'manifest and API cache exclusion', '120 long-title records with pagination at 320/360/430/768/1280px'], artifacts };
+      scenarios: ['isolated sample data and reset on reload', 'weekly stacked chart and calendar preview navigation', 'compact menu, backup disclosure and Google account actions', 'AI chat date isolation, result link and draft preservation', 'timer selected date and reload', 'six pomodoro presets and custom duration', 'circular countdown, pause and break at mobile width', 'compact home category cards', 'draft after reload', 'midnight full duration', 'two device sync', 'offline reload and edit', 'simultaneous conflict choice and recovery', 'delete undo', 'update preserves draft', 'search', 'manifest and API cache exclusion', '120 long-title records with pagination at 320/360/430/768/1280px'], artifacts };
     fs.writeFileSync(path.join(artifacts, 'report.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report));
   } finally {

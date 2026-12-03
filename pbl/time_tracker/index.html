@@ -17,6 +17,11 @@
 <body>
   <div class="app" id="app-root" data-view="home">
     <p id="app-status" class="app-status" role="status" aria-live="polite">기록을 불러오는 중…</p>
+    <div id="demo-banner" class="demo-banner hidden">
+      <div><strong>샘플 데이터</strong><p>새로고침하면 샘플이 초기화돼요.</p></div>
+      <a class="secondary-btn signin-link" href="?">시연 종료</a>
+    </div>
+    <p id="auth-notice" class="status-message hidden" role="status"></p>
     <div id="timer-bar" class="timer-bar hidden"><button id="timer-bar-open" class="timer-bar-open" type="button" aria-label="실행 중인 타이머 열기"><span class="timer-dot" aria-hidden="true"></span><span class="timer-bar-text"><strong id="timer-bar-title"></strong><span id="timer-bar-phase"></span></span><span id="timer-bar-clock" class="timer-bar-clock"></span></button></div>
     <section class="home-view" aria-label="홈 대시보드">
       <div class="home-top"><span class="little-note">Small steps<br>Big results ↗</span><button id="home-settings-btn" class="home-profile" type="button" aria-label="설정 열기">D<span></span></button></div>
@@ -40,6 +45,11 @@
       </div>
     </header>
 
+    <div class="stats-view-switch" role="group" aria-label="통계 보기 전환">
+      <button id="show-week-stats" type="button" aria-pressed="true" aria-controls="stats-week-panel">주간 통계</button>
+      <button id="show-month-calendar" type="button" aria-pressed="false" aria-controls="stats-month-panel">월간 달력</button>
+    </div>
+
     <section class="weekly" aria-label="이번 주">
       <div class="weekly-head">
         <div class="week-navigation">
@@ -53,11 +63,17 @@
     </section>
 
     <section class="weekly-insights" aria-labelledby="insights-title">
-      <h2 id="insights-title">한 주 돌아보기 <span id="stats-week-range"></span></h2>
+      <h2 id="insights-title" class="sr-only">시간 기록 통계</h2>
+      <div id="stats-week-panel">
+      <p id="stats-week-range" class="stats-range"></p>
       <div class="stats-cards" id="stats-cards"></div>
-      <p id="time-summary" class="stats-hint"></p>
-      <section class="chart-card" aria-labelledby="week-chart-title"><h3 id="week-chart-title">요일별 기록 시간</h3><div id="week-chart" class="week-chart"></div><p class="stats-hint">합산 기록 시간 기준(못 했어요·종료 미정 제외). 막대를 누르면 그날 일정으로 이동해요.</p></section>
-      <section class="chart-card" aria-labelledby="month-title"><div class="month-head"><h3 id="month-title">월간 보기</h3><div class="week-navigation"><button id="prev-month-btn" class="header-btn" type="button" aria-label="이전 달">←</button><span id="month-label" class="month-label"></span><button id="next-month-btn" class="header-btn" type="button" aria-label="다음 달">→</button></div></div><div id="month-grid" class="month-grid"></div><p id="month-summary" class="stats-hint"></p><p class="month-legend stats-hint" aria-hidden="true">적음 <span class="month-swatch level-1"></span><span class="month-swatch level-2"></span><span class="month-swatch level-3"></span><span class="month-swatch level-4"></span> 많음</p></section>
+      <section class="chart-card" aria-labelledby="week-chart-title">
+        <h3 id="week-chart-title">요일별 기록 시간</h3>
+        <ul id="week-chart-legend" class="week-chart-legend" aria-label="차트 범례"></ul>
+        <div id="week-chart" class="week-chart"></div>
+        <p id="week-chart-hint" class="stats-hint"></p>
+      </section>
+      <details class="stats-details"><summary>집계 기준과 상세 수치</summary><p id="stats-extra" class="stats-hint"></p><p id="time-summary" class="stats-hint"></p></details>
       <section class="weekly-review" aria-labelledby="review-title"><h3 id="review-title">지난주와 비교</h3><p id="review-summary"></p><div id="review-categories"></div><p id="review-goals" class="stats-hint"></p></section>
       <details id="goal-details">
         <summary>카테고리별 시간과 주간 목표</summary>
@@ -75,6 +91,22 @@
         <p id="goal-message" role="status" class="stats-hint"></p>
         <div id="category-stats" class="category-stats"></div>
       </details>
+      </div>
+      <section id="stats-month-panel" class="chart-card month-calendar" aria-labelledby="month-label" hidden>
+        <div class="month-head">
+          <button id="prev-month-btn" class="header-btn" type="button" aria-label="이전 달">‹</button>
+          <h3 id="month-label" class="month-label" aria-live="polite"></h3>
+          <button id="next-month-btn" class="header-btn" type="button" aria-label="다음 달">›</button>
+        </div>
+        <div id="month-grid" class="month-grid" role="group" aria-label="날짜 선택"></div>
+        <p id="month-summary" class="stats-hint"></p>
+        <p class="month-legend stats-hint" aria-hidden="true">기록 시간 <span class="month-swatch level-1"></span><span class="month-swatch level-2"></span><span class="month-swatch level-3"></span><span class="month-swatch level-4"></span> 많음</p>
+        <section class="month-preview" aria-labelledby="month-preview-title">
+          <div class="month-preview-head"><h4 id="month-preview-title" aria-live="polite"></h4><button id="month-open-day" class="secondary-btn" type="button">일정 보기</button></div>
+          <p id="month-preview-summary" class="stats-hint"></p>
+          <ul id="month-preview-list" class="month-preview-list"></ul>
+        </section>
+      </section>
     </section>
 
     <main class="sheet">
@@ -113,49 +145,98 @@
       </section>
     </main>
 
-    <section class="app-menu" id="app-menu" aria-label="기록 관리">
-      <p class="section-intro">나의 기록을 관리하세요.</p>
-      <section class="pwa-card"><h2>홈 화면에서 바로 열기</h2><p id="pwa-status" class="stats-hint">앱 설치 지원을 확인하고 있어요.</p><button id="install-app-btn" class="primary-btn hidden" type="button">앱 설치</button><button id="update-app-btn" class="secondary-btn hidden" type="button">새 버전 적용</button></section>
-      <section class="sync-card" aria-labelledby="sync-title"><h2 id="sync-title">기기 간 동기화</h2><p id="sync-status" role="status">연결 확인 중…</p><p id="sync-account"></p><button id="sync-now-btn" class="primary-btn" type="button">지금 동기화</button><div id="sync-conflicts" class="hidden"><p>다른 기기와 같은 기록을 수정했어요. 유지할 기록을 선택하세요. 선택 전 내용은 이 기기에 복구 파일로 보관합니다.</p><button id="sync-use-cloud-btn" class="secondary-btn" type="button">클라우드 기록 유지</button><button id="sync-use-local-btn" class="secondary-btn" type="button">이 기기 기록 유지</button></div><button id="sync-recovery-btn" class="secondary-btn hidden" type="button">충돌 전 기록 내려받기</button><p class="stats-hint">로그인 계정별로 기록·노트·목표·템플릿을 저장합니다. API 키는 동기화하지 않습니다.</p></section>
-      <button id="templates-btn" class="menu-action" type="button">반복 일과 템플릿 <span>↗</span></button>
-      <button id="categories-btn" class="menu-action" type="button">카테고리 관리 <span>↗</span></button>
-      <button id="settings-btn" class="menu-action" type="button">AI 연결 설정 <span>↗</span></button>
-      <button id="ics-btn" class="menu-action" type="button">선택한 달 캘린더로 내보내기 (.ics) <span>↓</span></button>
-      <button id="export-btn" class="menu-action" type="button">기록 백업 <span>↓</span></button>
-      <button id="import-btn" class="menu-action" type="button">백업 복원 <span>↑</span></button>
-      <input id="import-file" type="file" accept="application/json,.json" hidden>
-      <button id="clear-day-btn" class="menu-action danger" type="button">선택한 날 기록 지우기 <span>×</span></button>
-      <p class="storage-notice">오프라인 변경과 작성 중인 초안은 이 기기에 보관합니다. 저장한 기록은 연결되면 동기화합니다.</p>
+    <section class="app-menu" id="app-menu" aria-label="메뉴 설정">
+      <section class="sync-card menu-account" aria-labelledby="sync-title">
+        <div class="menu-account-head">
+          <h2 id="sync-title">계정 및 동기화</h2>
+          <button id="sync-now-btn" class="secondary-btn hidden" type="button">동기화</button>
+        </div>
+        <p id="sync-account" class="menu-account-name"></p>
+        <p id="sync-status" class="menu-sync-status" role="status">연결 확인 중…</p>
+        <div class="account-actions menu-account-actions">
+          <a id="menu-google-sign-in" class="primary-btn signin-link hidden" href="/auth/google/start" target="_top">Google로 로그인</a>
+          <a id="menu-chatgpt-sign-in" class="secondary-btn signin-link hidden" href="/signin-with-chatgpt?return_to=%2F%3Fview%3Dmenu" target="_top">ChatGPT로 로그인</a>
+        </div>
+        <details id="account-access" class="menu-account-options hidden">
+          <summary>계정 설정</summary>
+          <form id="google-link-form" class="hidden" action="/auth/google/link" method="post" target="_top">
+            <p class="stats-hint">Google로도 이 계정의 기록을 열 수 있어요.</p>
+            <button class="primary-btn" type="submit">기존 기록에 Google 연결</button>
+          </form>
+          <form id="google-logout-form" class="hidden" action="/auth/google/logout" method="post" target="_top">
+            <button class="secondary-btn" type="submit">Google 로그아웃</button>
+          </form>
+        </details>
+        <div id="sync-conflicts" class="menu-conflicts hidden">
+          <p>다른 기기에서 같은 기록을 수정했어요. 유지할 내용을 선택하세요.</p>
+          <div class="account-actions">
+            <button id="sync-use-cloud-btn" class="secondary-btn" type="button">클라우드 기록 유지</button>
+            <button id="sync-use-local-btn" class="secondary-btn" type="button">이 기기 기록 유지</button>
+          </div>
+        </div>
+        <button id="sync-recovery-btn" class="secondary-btn menu-recovery hidden" type="button">충돌 전 기록 내려받기</button>
+      </section>
+      <div class="menu-list" role="group" aria-label="기록과 AI 설정">
+        <button id="templates-btn" class="menu-list-button" type="button">반복 일과 템플릿</button>
+        <button id="categories-btn" class="menu-list-button" type="button">카테고리 관리</button>
+        <button id="settings-btn" class="menu-list-button" type="button">AI 연결 설정</button>
+        <a id="demo-menu-link" class="menu-list-button" href="?demo=1&amp;view=stats">샘플 데이터 보기</a>
+      </div>
+      <div class="menu-list">
+        <details class="menu-disclosure">
+          <summary>데이터 관리</summary>
+          <button id="ics-btn" class="menu-list-button" type="button">선택한 달 캘린더 내보내기 (.ics)</button>
+          <button id="export-btn" class="menu-list-button" type="button">기록 백업</button>
+          <button id="import-btn" class="menu-list-button" type="button">백업 복원</button>
+          <input id="import-file" type="file" accept="application/json,.json" hidden>
+          <button id="clear-day-btn" class="menu-list-button danger" type="button">선택한 날 기록 지우기</button>
+        </details>
+        <details class="menu-disclosure">
+          <summary>앱 설치 및 오프라인</summary>
+          <div class="menu-install">
+            <p id="pwa-status" class="stats-hint">앱 설치 지원을 확인하고 있어요.</p>
+            <button id="install-app-btn" class="primary-btn hidden" type="button">앱 설치</button>
+            <button id="update-app-btn" class="secondary-btn hidden" type="button">새 버전 적용</button>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="ai-chat" class="ai-chat" aria-labelledby="ai-chat-title">
+      <header class="chat-heading">
+        <h1 id="ai-chat-title" tabindex="-1">AI 하루 정리</h1>
+        <button id="chat-settings-btn" class="header-btn" type="button">AI 설정</button>
+      </header>
+      <label class="chat-date">기록 날짜 <input id="chat-date-input" type="date" min="1900-01-01" max="9999-12-31"></label>
+      <p id="chat-ai-access" class="stats-hint chat-ai-access"></p>
+      <div class="account-actions">
+        <a id="chat-google-sign-in" class="primary-btn signin-link hidden" href="/auth/google/start?view=chat" target="_top">Google로 로그인</a>
+        <a id="chat-sign-in" class="secondary-btn signin-link hidden" href="/signin-with-chatgpt?return_to=%2F%3Fview%3Dchat" target="_top">ChatGPT로 로그인</a>
+      </div>
+      <p id="chat-empty" class="chat-intro">무엇을 했고 어떻게 느꼈나요? 시간이나 완료 여부를 함께 적으면 AI가 일정과 노트로 정리해요.</p>
+      <div id="chat-log" class="chat-log" role="log" aria-label="하루 정리 대화" tabindex="0"></div>
+      <form id="chat-form" class="chat-composer">
+        <div class="template-chips hidden" id="template-chips">
+          <span class="chips-label">AI 없이 일정에 추가</span>
+          <div class="chips" id="template-chip-list"></div>
+        </div>
+        <p class="status-message hidden" id="status-message" role="status"></p>
+        <label class="sr-only" for="day-input">하루 이야기</label>
+        <textarea id="day-input" rows="3" placeholder="예: 9시부터 11시까지 공부했어. 운동은 못 했어."></textarea>
+        <div class="chat-send-row"><span>Ctrl / ⌘ + Enter</span><button id="submit-btn" class="primary-btn" type="submit" disabled>보내기</button></div>
+      </form>
     </section>
 
     <nav class="bottom-nav" aria-label="주 메뉴">
       <button id="nav-home" class="nav-item is-active" type="button" aria-current="page"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H7V10l5-4 5 4v10M10 20v-7h4v7"/></svg><span>홈</span></button>
       <button id="nav-daily" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m3 0h1M7 17h2m3 0h2"/></svg><span>일정</span></button>
       <button id="nav-journal" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>노트</span></button>
+      <button id="nav-chat" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a7 7 0 0 1-7 7H9l-5 3v-5a7 7 0 0 1-1-4v-1a7 7 0 0 1 7-7h3a7 7 0 0 1 7 7Z"/><path d="M8 10h7m-7 4h5"/></svg><span>AI</span></button>
       <button id="nav-stats" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16V7" stroke-linecap="round"/></svg><span>통계</span></button>
       <button id="nav-menu" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16" stroke-linecap="round"/></svg><span>메뉴</span></button>
     </nav>
     <button id="ai-fab" class="floating-add" type="button" aria-label="기록 추가" aria-expanded="false">+</button>
     <div id="record-actions" class="record-actions hidden"><button id="manual-entry-btn" type="button">직접 기록하기 <span>↗</span></button><button id="timer-entry-btn" type="button">타이머 · 포모도로 <span>◷</span></button><button id="ai-entry-btn" type="button">AI로 하루 정리 <span>✧</span></button></div>
-  </div>
-
-  <div class="ai-panel hidden" id="ai-panel" role="dialog" aria-labelledby="ai-panel-title">
-    <div class="ai-panel-head">
-      <h2 id="ai-panel-title">✨ AI에게 하루 이야기하기</h2>
-      <button id="ai-close-btn" class="icon-btn" type="button" aria-label="닫기">×</button>
-    </div>
-    <textarea
-      id="day-input"
-      rows="7"
-      placeholder="오늘 한 일을 자유롭게 적어보세요. 예) 10시부터 12시까지 공부했어. 점심 먹고 2시부터 6시까지 회의. 보고서는 끝냈는데 BP 조사는 못 했다. 회의가 길어서 집중이 흩어진 것 같다."
-    ></textarea>
-    <p class="ai-hint">Ctrl + Enter로 바로 보낼 수 있어요. 템플릿 이름을 적으면 그 템플릿이 그대로 들어갑니다.</p>
-    <div class="template-chips hidden" id="template-chips">
-      <span class="chips-label">바로 넣기</span>
-      <div class="chips" id="template-chip-list"></div>
-    </div>
-    <p class="status-message hidden" id="status-message"></p>
-    <button id="submit-btn" class="primary-btn" type="button" disabled>하루 기록 만들기</button>
   </div>
 
   <div class="toast hidden" id="toast"></div>
@@ -185,16 +266,26 @@
         </fieldset>
         <label class="field-label" for="timer-title-input">활동</label><input id="timer-title-input" maxlength="80" autocomplete="off" placeholder="무엇을 시작할까요?">
         <label class="field-label" for="timer-category-input">분류</label><select id="timer-category-input"></select>
-        <div id="timer-pomo-fields" class="editor-times hidden"><label>집중(분)<input id="timer-focus-input" type="number" inputmode="numeric" min="1" max="120" step="1" value="25"></label><label>휴식(분)<input id="timer-break-input" type="number" inputmode="numeric" min="1" max="60" step="1" value="5"></label></div>
+        <label class="field-label" for="timer-date-input">기록 날짜</label><input id="timer-date-input" type="date" required>
+        <div id="timer-pomo-fields" class="timer-pomo-fields hidden">
+          <span class="field-label" id="timer-presets-label">집중 시간 템플릿</span>
+          <div id="timer-presets" class="timer-presets" role="group" aria-labelledby="timer-presets-label"></div>
+          <div class="editor-times"><label>집중(분)<input id="timer-focus-input" type="number" inputmode="numeric" min="1" max="120" step="1" value="25"></label><label>휴식(분)<input id="timer-break-input" type="number" inputmode="numeric" min="1" max="60" step="1" value="5"></label></div>
+          <p class="stats-hint">템플릿을 고르면 휴식 시간도 함께 설정돼요. 직접 조정할 수도 있어요.</p>
+        </div>
         <div id="timer-recent" class="template-chips hidden"><span class="chips-label">최근 활동으로 바로 시작</span><div class="chips" id="timer-recent-list"></div></div>
         <p id="timer-error" class="form-error" role="alert"></p>
         <button class="primary-btn" type="submit">시작</button>
       </form>
       <section id="timer-running" class="timer-running hidden" aria-label="실행 중인 타이머">
-        <p id="timer-phase" class="timer-phase"></p>
-        <p id="timer-clock" class="timer-big" role="timer" aria-label="경과 또는 남은 시간"></p>
-        <div id="timer-progress" class="focus-track hidden" aria-hidden="true"><span id="timer-progress-bar"></span></div>
-        <p id="timer-detail" class="stats-hint"></p>
+        <p id="timer-run-date" class="timer-record-date"></p>
+        <div id="timer-dial" class="timer-dial">
+          <div class="timer-dial-face">
+            <p id="timer-phase" class="timer-phase"></p>
+            <p id="timer-clock" class="timer-big" role="timer">00:00</p>
+            <p id="timer-detail" class="stats-hint"></p>
+          </div>
+        </div>
         <label class="field-label" for="timer-run-title">활동</label><input id="timer-run-title" maxlength="80" autocomplete="off">
         <label class="field-label" for="timer-run-category">분류</label><select id="timer-run-category"></select>
         <div class="timer-actions"><button id="timer-pause-btn" class="secondary-btn" type="button">일시정지</button><button id="timer-skip-btn" class="secondary-btn" type="button">휴식으로 넘기기</button></div>
@@ -202,7 +293,7 @@
         <div class="timer-actions"><button id="timer-cancel-btn" class="secondary-btn timer-cancel" type="button">취소(기록 안 함)</button><button id="timer-stop-btn" class="primary-btn" type="button">정지하고 기록</button></div>
       </section>
       <label class="timer-radio timer-sound"><input id="timer-sound-input" type="checkbox" checked> 포모도로 단계가 바뀔 때 알림음</label>
-      <p class="stats-hint">실행 중인 타이머는 이 기기에만 보관되며 기기 간 동기화되지 않아요. 정지하면 시작한 날의 기록으로 저장돼요.</p>
+      <p class="stats-hint">시작 전에 기록 날짜를 확인하세요. 자정을 넘긴 다음 집중 세션은 다음 날짜로 기록돼요. 실행 상태는 이 기기에만 보관되며, 저장된 기록은 동기화돼요.</p>
       <p id="timer-announce" class="sr-only" role="status" aria-live="polite"></p>
     </div>
   </div>
@@ -261,7 +352,7 @@
   <div class="modal-overlay hidden" id="settings-overlay">
     <div class="modal" id="settings-modal">
       <h2>설정</h2>
-      <label class="field-label" for="api-key-input">OpenRouter API 키</label>
+      <label class="field-label" for="api-key-input">개인 OpenRouter API 키</label>
       <input id="api-key-input" type="password" placeholder="sk-or-v1-...">
 
       <label class="field-label" for="model-select">모델</label>
