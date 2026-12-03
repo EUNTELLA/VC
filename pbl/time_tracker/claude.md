@@ -7,6 +7,21 @@
 전체 요구사항/아키텍처 결정은 `PRD.md` 참고.
 
 ## Progress
+- [x] Gaps, charts, month view, .ics (batch 3 of 3): pure `dayGaps`/`weekChartData`/`monthSummary`/`buildIcs` (tested in vm).
+      Gaps use `intervalForEntry` (missed excluded, overlaps merged, >= `GAP_MIN_MINUTES`). Charts use one sage hue because the
+      pastel category colors fail chart-palette separation checks. `viewMonth` resets on `selectDate`; `.ics` exports that month.
+- [x] UI size scale: `:root` tokens `--fs-2xs..--fs-display` (10/11/12/13/14/16/18/19/22/33), `--control-h` 44 / `--control-h-sm` 32,
+      `--radius-sm/md/lg` 12/16/24, `--pad-card` 18 / `--pad-item` 14, `--row-min` 52. The "Size consistency" block at the end of
+      style.css applies them app-wide; new UI (charts, monthly view, gaps, .ics) must use the tokens, not literal sizes.
+- [x] Live timer + pomodoro (batch 2 of 3): `pbl_timetracker_timer` (timestamps only) and `pbl_timetracker_timer_prefs` are device-local
+      (not backup/sync keys; worker unchanged). Stop -> `commitEntry` with deterministic id `t<startMs>` on the start date, status done.
+      Pure helpers `settleTimer`/`timerView`/`timerEntryInput` take `now` so tests can mock time; `renderTimer` guards missing DOM.
+      UI: sticky `#timer-bar`, `#timer-overlay` modal (setup vs running), home `.menu-action` card, + menu item. Phase changes: bar color, toast, title, WebAudio chime.
+- [x] User-defined categories (batch 1 of 3): `pbl_timetracker_categories` = `[{id:'c_xxxxxxxx', name, archived?}]`,
+      menu > "카테고리 관리" modal. Entries/goals store the stable id. Delete = remove if unused, else hide (records
+      keep showing, restorable). Synced and backed up like templates; worker.mjs accepts `c_[a-z0-9]{4,24}` ids.
+      Use `categoryLabel/allCategoryKeys/activeCategoryKeys/listedCategoryKeys/applyCategoryColor` for anything
+      category-related (timer, charts, monthly view, .ics) instead of the built-in constants.
 - [x] Portable presentation: 12 buildless HTML slides, isolated offline demo with explicit mock AI,
       speaker notes, 12-page PDF and ZIP. Tested from a new Unicode/space extraction path offline.
       `presentation/build_pack.cjs` builds it; `prepare_site.cjs --presentation` adds `/presentation/`
@@ -88,6 +103,12 @@ LLM 호출만 예외적으로 외부 API(OpenRouter)를 브라우저에서 직�
     `instantiateTemplate`로 저장된 그대로 펼친다 — 시각이 AI 손을 거치며
     바뀌지 않게 하려는 것. 사용자가 일부를 바꿔 말하면 AI가 entries로 직접
     쓰도록 지시한다. 같은 이름으로 저장하면 덮어쓴다(`upsertTemplate`).
+  - 사용자 카테고리(`loadCustomCategories`/`addCustomCategory`/`renameCustomCategory`/`removeCustomCategory`/
+    `setCustomCategoryHidden`, `renderCategoryList`): 이름은 `validateCategoryName`(공백·대소문자 무시 중복, 12자),
+    색은 목록 순서대로 `CUSTOM_COLORS`(`applyCategoryColor`가 인라인 배경 적용). `CATEGORY_KEYS/LABELS`는 기본 8개 전용이다.
+    AI는 `resolveAICategory`(ID 또는 이름, 숨김은 제외, 모르면 other). 복원은 `mergeCustomCategories`로 ID 기준 병합.
+  - 타이머(`startTimer`/`stopTimer`/`cancelTimer`/`pauseTimer`/`resumeTimer`/`skipTimerPhase`/`updateTimerMeta`, 순수 계산 `settleTimer`/`timerView`/`timerEntryInput`):
+    시작 시각만 `pbl_timetracker_timer`에 저장(기기 전용, 동기화·백업 제외). 집중 기록 ID는 `t<시작ms>`라 중복 저장되지 않는다. `tickTimer`가 1초마다 따라잡기·렌더.
   - `loadSettings`(`.env` 값 + 설정 모달 값 병합, 모달 값 우선)/
     `loadStoredSettings`/`saveSettings`(키 `pbl_timetracker_settings`),
     `loadEntries`/`saveEntries`(날짜별 키 `pbl_timetracker_entries_<YYYY-MM-DD>`).

@@ -38,7 +38,7 @@ function setup() {
   }), { DB });
   const makeClient = (store = storage(), fetchImpl = fetchFor('alice')) => {
     const statuses = [];
-    const client = new DailySync({ storage: store, isRecordKey: key => /^pbl_timetracker_(day|entries|goals)_\d{4}-\d{2}-\d{2}$/.test(key) || key === 'pbl_timetracker_templates',
+    const client = new DailySync({ storage: store, isRecordKey: key => /^pbl_timetracker_(day|entries|goals)_\d{4}-\d{2}-\d{2}$/.test(key) || key === 'pbl_timetracker_templates' || key === 'pbl_timetracker_categories',
       fetchImpl, onStatus: status => statuses.push(status), schedule: () => 1 });
     return { client, store, statuses };
   };
@@ -150,4 +150,24 @@ test('presentation directory routes and ZIP downloads preserve the API boundary'
   const archive = await worker.fetch(new Request('https://daily.test/presentation/DAILY_PRESENTATION.zip'), {});
   assert.match(archive.headers.get('content-disposition'), /attachment/); assert.equal(await archive.text(), 'zip fixture');
   assert.equal((await worker.fetch(new Request('https://daily.test/api/sync'), {})).status, 401);
+});
+
+test('custom categories sync across devices and the server validates custom category ids', async () => {
+  const app = setup(); const a = app.makeClient(); const b = app.makeClient();
+  const CATEGORIES = 'pbl_timetracker_categories';
+  const ENTRIES = 'pbl_timetracker_entries_2026-12-02';
+  a.store.setItem(CATEGORIES, JSON.stringify([{ id: 'c_read1234', name: '독서' }, { id: 'c_old00001', name: '옛날', archived: true }]));
+  a.store.setItem(ENTRIES, JSON.stringify([{ id: '1', title: 'Book', category: 'c_read1234', status: null, startTime: '20:00', endTime: '21:00' }]));
+  a.store.setItem('pbl_timetracker_goals_2026-11-29', JSON.stringify({ c_read1234: 300 }));
+  await a.client.sync();
+  assert.equal(a.statuses.at(-1).state, 'ready');
+  await b.client.sync();
+  assert.equal(JSON.parse(b.store.getItem(CATEGORIES))[0].name, '독서');
+  assert.equal(JSON.parse(b.store.getItem(ENTRIES))[0].category, 'c_read1234');
+  const { validRecord } = await import('./worker.mjs');
+  assert.equal(validRecord(ENTRIES, [{ id: '1', title: 'x', category: 'Bad Id', status: null, startTime: null, endTime: null }]), false);
+  assert.equal(validRecord(CATEGORIES, [{ id: 'c_dup00001', name: 'a' }, { id: 'c_dup00001', name: 'b' }]), false);
+  assert.equal(validRecord(CATEGORIES, [{ id: 'sleep', name: 'a' }]), false);
+  assert.equal(validRecord(CATEGORIES, [{ id: 'c_ok000001', name: '' }]), false);
+  assert.equal(validRecord('pbl_timetracker_settings', { apiKey: 'k' }), false);
 });

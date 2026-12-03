@@ -1,5 +1,7 @@
 // Created: 2026-12-02 20:19:19
 const CATEGORIES = ['sleep', 'exercise', 'meal', 'work', 'study', 'commute', 'rest', 'other'];
+const CUSTOM_CATEGORY = /^c_[a-z0-9]{4,24}$/;
+const validCategory = category => CATEGORIES.includes(category) || (typeof category === 'string' && CUSTOM_CATEGORY.test(category));
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const dateValid = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= '1900-01-01'
   && !Number.isNaN(Date.parse(value)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
@@ -7,19 +9,22 @@ const dateValid = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= '1900-0
 export function validRecord(key, value) {
   if (typeof key !== 'string') return false;
   const match = /^pbl_timetracker_(entries|day|goals)_(\d{4}-\d{2}-\d{2})$/.exec(key);
-  if (key !== 'pbl_timetracker_templates' && (!match || !dateValid(match[2]))) return false;
+  if (key !== 'pbl_timetracker_templates' && key !== 'pbl_timetracker_categories' && (!match || !dateValid(match[2]))) return false;
   if (value === null) return true;
   const validEntries = entries => Array.isArray(entries) && entries.length <= 5000 && entries.every(entry =>
     entry && typeof entry.title === 'string' && entry.title.trim() && entry.title.length <= 2000
-    && CATEGORIES.includes(entry.category) && (entry.startTime === null || TIME.test(entry.startTime))
+    && validCategory(entry.category) && (entry.startTime === null || TIME.test(entry.startTime))
     && (entry.endTime === null || TIME.test(entry.endTime)));
+  if (key === 'pbl_timetracker_categories') return Array.isArray(value) && value.length <= 50 && value.every((item, index) => item
+    && typeof item.id === 'string' && CUSTOM_CATEGORY.test(item.id) && typeof item.name === 'string' && item.name.trim() && item.name.length <= 30
+    && (item.archived === undefined || typeof item.archived === 'boolean') && value.findIndex(other => other.id === item.id) === index);
   if (key === 'pbl_timetracker_templates') return Array.isArray(value) && value.length <= 500 && value.every(template =>
     template && typeof template.id === 'string' && typeof template.name === 'string' && template.name.length <= 100 && validEntries(template.entries));
   if (match[1] === 'entries') return validEntries(value) && value.every(entry => typeof entry.id === 'string'
     && entry.id.length <= 150 && (entry.status === null || ['done', 'missed'].includes(entry.status)));
   if (match[1] === 'goals') return value && typeof value === 'object' && !Array.isArray(value)
     && new Date(`${match[2]}T00:00:00Z`).getUTCDay() === 0
-    && Object.entries(value).every(([category, minutes]) => CATEGORIES.includes(category) && Number.isInteger(minutes) && minutes > 0 && minutes <= 10080);
+    && Object.entries(value).every(([category, minutes]) => validCategory(category) && Number.isInteger(minutes) && minutes > 0 && minutes <= 10080);
   return value && typeof value.motto === 'string' && typeof value.notes === 'string' && value.motto.length <= 10000 && value.notes.length <= 200000;
 }
 
