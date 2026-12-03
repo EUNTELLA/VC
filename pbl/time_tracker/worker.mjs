@@ -43,14 +43,15 @@ export function createWorker(assets = {}) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
       if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', { status: 405 });
-      if (!url.pathname.endsWith('/') && assets[url.pathname + '/index.html']) return Response.redirect(new URL(url.pathname + '/', url.origin), 302);
-      const asset = assets[url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname];
+      const isDir = url.pathname.endsWith('/');
+      if (!isDir && assets[url.pathname + '/index.html']) return Response.redirect(new URL(url.pathname + '/', url.origin), 302);
+      const asset = assets[isDir ? url.pathname + 'index.html' : url.pathname];
       if (!asset) return new Response('Not found', { status: 404 });
       const body = request.method === 'HEAD' ? null : asset.encoding === 'base64' ? Uint8Array.from(atob(asset.body), character => character.charCodeAt(0)) : asset.body;
-      return new Response(body, { headers: {
-        'Content-Type': asset.type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff',
-        'Referrer-Policy': 'same-origin', ...(url.pathname === '/sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
-        ...(url.pathname.endsWith('.zip') ? { 'Content-Disposition':'attachment; filename="DAILY_PRESENTATION.zip"' } : {}) } });
+      const headers = { 'Content-Type': asset.type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' };
+      if (url.pathname === '/sw.js') headers['Service-Worker-Allowed'] = '/';
+      if (url.pathname.endsWith('.zip')) headers['Content-Disposition'] = 'attachment; filename="DAILY_PRESENTATION.zip"';
+      return new Response(body, { headers });
     }
     const owner = request.headers.get('oai-authenticated-user-id');
     if (!owner) return json({ error: 'Sign in required' }, 401);
@@ -81,16 +82,18 @@ export function createWorker(assets = {}) {
         change.value === null ? null : JSON.stringify(change.value), updatedAt, change.baseRevision, owner, change.key, change.baseRevision));
       const results = await env.DB.batch(statements);
       const applied = [];
-      const conflicts = [];
-      for (let index = 0; index < results.length; index++) {
-        const change = body.changes[index];
-        const revision = results[index].results?.[0]?.revision;
-        if (revision) applied.push({ key: change.key, revision });
-        else {
-          const current = await env.DB.prepare('SELECT record_key, payload, revision FROM daily_records WHERE owner_id = ? AND record_key = ?').bind(owner, change.key).first();
-          conflicts.push(current ? record(current) : { key: change.key, value: null, revision: 0 });
-        }
-      }
+      const missing = [];
+      results.forEach((result, index) => {
+        const revision = result.results?.[0]?.revision;
+        if (revision) applied.push({ key: body.changes[index].key, revision });
+        else missing.push(body.changes[index]);
+      });
+      const conflicts = missing.length === 0 ? [] : (await env.DB.batch(missing.map(change =>
+        env.DB.prepare('SELECT record_key, payload, revision FROM daily_records WHERE owner_id = ? AND record_key = ?').bind(owner, change.key))))
+        .map((result, index) => {
+          const current = result.results?.[0];
+          return current ? record(current) : { key: missing[index].key, value: null, revision: 0 };
+        });
       return json({ applied, conflicts });
     } catch (error) {
       return json({ error: 'Records could not be synchronized. Local changes remain on your device.' }, 500);
