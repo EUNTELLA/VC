@@ -29,11 +29,11 @@ HEADER = {
     'elements': ['생성형 인공지능 (GPT, LLM, sLLM 등)의 기초 개념과 응용 사례 이해하기',
                  '챗GPT, 생성형 응답 시스템 (RAG)의 응용 기술과 다양한 활용 방법 이해하기'],
     'grade': '3학년 1반',
-    'team': '1조',
+    'team': '',
     'topic': 'DAILY — 자연어 기반 개인 시간 기록 웹앱',
     'professor': '금 득 규',
     'industry': '□ 유   ☑ 무',
-    'students': '김은비, 안상훈',
+    'students': '',
 }
 
 SECTIONS = [
