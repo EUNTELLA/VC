@@ -1,21 +1,14 @@
-﻿# Created: 2026-12-03 12:06:10
-"""Fill the course's PBL summary form (서식 2) as DOCX and PDF, mirroring the HWP table layout."""
+# Created: 2026-12-03 12:06:10
+"""Fill the course's PBL summary form (서식 2) as a PDF, mirroring the HWP table layout."""
 from html import escape
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 
-from docx import Document
-from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
-from docx.shared import Cm, Pt
 
 ROOT = Path(__file__).resolve().parent
 OUT_NAME = 'SUMMARY_FORM'
-FONT = 'Malgun Gothic'
 BROWSERS = [
     Path('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'),
     Path('C:/Program Files/Microsoft/Edge/Application/msedge.exe'),
@@ -74,107 +67,12 @@ def col_cm():
     return [TEXT_WIDTH_CM * width / total for width in HWP_WIDTHS]
 
 
-def set_cell_shading(cell, color):
-    properties = cell._tc.get_or_add_tcPr()
-    shading = OxmlElement('w:shd')
-    shading.set(qn('w:val'), 'clear')
-    shading.set(qn('w:color'), 'auto')
-    shading.set(qn('w:fill'), color)
-    properties.append(shading)
-
-
-def write_cell(cell, lines, bold=False, center=False, size=9.5):
-    cell.text = ''
-    cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
-    for index, line in enumerate(lines):
-        paragraph = cell.paragraphs[0] if index == 0 else cell.add_paragraph()
-        paragraph.paragraph_format.space_after = Pt(2)
-        if center:
-            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        if line.startswith('@image:'):
-            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            paragraph.add_run().add_picture(str(ROOT / line.split(':', 1)[1]), width=Cm(11))
-            continue
-        run = paragraph.add_run(('• ' if not center and not bold and len(lines) > 1 else '') + line)
-        run.bold = bold
-        run.font.size = Pt(size)
-        run.font.name = FONT
-        run._element.rPr.rFonts.set(qn('w:eastAsia'), FONT)
-
-
-def label(cell, lines):
-    write_cell(cell, lines, bold=True, center=True)
-    set_cell_shading(cell, 'E7ECF4')
-
-
-def build_docx():
-    document = Document()
-    section = document.sections[0]
-    section.page_width, section.page_height = Cm(21), Cm(29.7)
-    section.left_margin = section.right_margin = Cm(1.8)
-    section.top_margin = section.bottom_margin = Cm(1.5)
-    style = document.styles['Normal']
-    style.font.name = FONT
-    style.element.rPr.rFonts.set(qn('w:eastAsia'), FONT)
-
-    heading = document.add_paragraph()
-    run = heading.add_run('■ 서식 2 : 결과보고서 요약본')
-    run.bold = True
-    run.font.size = Pt(11)
-
-    title = document.add_table(rows=1, cols=1)
-    title.style = 'Table Grid'
-    write_cell(title.cell(0, 0), ['Project Based Learning 결과보고서 요약본'], bold=True, center=True, size=15)
-    document.add_paragraph()
-
-    rows = 9 + len(SECTIONS)
-    table = document.add_table(rows=rows, cols=5)
-    table.style = 'Table Grid'
-    table.autofit = False
-    widths = col_cm()
-    for row in table.rows:
-        for index, cell in enumerate(row.cells):
-            cell.width = Cm(widths[index])
-
-    h = HEADER
-    label(table.cell(0, 0).merge(table.cell(1, 0)), ['교과목명'])
-    label(table.cell(0, 1), ['국문'])
-    write_cell(table.cell(0, 2).merge(table.cell(0, 4)), [h['course_ko']])
-    label(table.cell(1, 1), ['영문'])
-    write_cell(table.cell(1, 2).merge(table.cell(1, 4)), [h['course_en']])
-    label(table.cell(2, 0).merge(table.cell(2, 1)), ['PBL 관련 능력단위', '(능력단위코드)'])
-    label(table.cell(2, 2).merge(table.cell(2, 4)), ['PBL 관련 능력단위요소 (능력단위요소코드)'])
-    write_cell(table.cell(3, 0).merge(table.cell(4, 1)), h['unit'], center=True)
-    write_cell(table.cell(3, 2).merge(table.cell(3, 4)), [h['elements'][0]], center=True)
-    write_cell(table.cell(4, 2).merge(table.cell(4, 4)), [h['elements'][1]], center=True)
-    label(table.cell(5, 0).merge(table.cell(5, 1)), ['학년 반'])
-    write_cell(table.cell(5, 2), [h['grade']], center=True)
-    label(table.cell(5, 3), ['조원'])
-    write_cell(table.cell(5, 4), [h['team']], center=True)
-    label(table.cell(6, 0).merge(table.cell(6, 1)), ['프로젝트 주제'])
-    write_cell(table.cell(6, 2).merge(table.cell(6, 4)), [h['topic']], center=True)
-    label(table.cell(7, 0).merge(table.cell(7, 1)), ['지도교수'])
-    write_cell(table.cell(7, 2), [h['professor']], center=True)
-    label(table.cell(7, 3), ['산업체 참가여부'])
-    write_cell(table.cell(7, 4), [h['industry']], center=True)
-    label(table.cell(8, 0).merge(table.cell(8, 1)), ['참여학생'])
-    write_cell(table.cell(8, 2).merge(table.cell(8, 4)), [h['students']], center=True)
-    for offset, (name, lines) in enumerate(SECTIONS):
-        row = 9 + offset
-        label(table.cell(row, 0).merge(table.cell(row, 1)), name)
-        write_cell(table.cell(row, 2).merge(table.cell(row, 4)), lines)
-
-    footer = document.add_table(rows=1, cols=1)
-    footer.style = 'Table Grid'
-    write_cell(footer.cell(0, 0), ['2026 년    월    일', '지도교수   금 득 규       (인)'], center=True, size=10.5)
-    document.save(ROOT / f'{OUT_NAME}.docx')
-
 
 def section_html(lines):
     parts = []
     for line in lines:
         if line.startswith('@image:'):
-            parts.append(f'<img src="{escape(line.split(":", 1)[1])}" alt="DAILY 구조도">')
+            parts.append(f'<img src="{(ROOT / line.split(":", 1)[1]).as_uri()}" alt="DAILY 구조도">')
         else:
             parts.append(f'<li>{escape(line)}</li>')
     html, items = '', []
@@ -191,7 +89,7 @@ def section_html(lines):
     return html
 
 
-def build_html():
+def build_html(folder):
     h = HEADER
     widths = col_cm()
     br = '<br>'
@@ -217,25 +115,26 @@ def build_html():
     body = (f'<p><b>■ 서식 2 : 결과보고서 요약본</b></p><div class="title">Project Based Learning 결과보고서 요약본</div>'
             f'<table><colgroup>{cols}</colgroup>{"".join(rows)}</table>'
             '<div class="sign">2026 년 &nbsp;&nbsp; 월 &nbsp;&nbsp; 일<br>지도교수 &nbsp; 금 득 규 &nbsp;&nbsp;&nbsp;&nbsp; (인)</div>')
-    path = ROOT / f'{OUT_NAME}.html'
+    path = Path(folder) / f'{OUT_NAME}.html'
     path.write_text(f'<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>PBL 결과보고서 요약본</title><style>{css}</style></head><body>{body}</body></html>', encoding='utf-8')
     return path
 
 
-def build_pdf(html_path):
+def build_pdf():
     browser = next((candidate for candidate in BROWSERS if candidate.exists()), None)
     if not browser:
         raise SystemExit('No Edge/Chrome found for PDF output.')
-    profile = tempfile.mkdtemp(prefix='daily-form-')
+    folder = tempfile.mkdtemp(prefix='daily-form-')
     try:
-        subprocess.run([str(browser), '--headless', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
-                        '--no-pdf-header-footer', f'--print-to-pdf={ROOT / (OUT_NAME + ".pdf")}', html_path.as_uri()],
+        html_path = build_html(folder)
+        subprocess.run([str(browser), '--headless', '--disable-gpu', '--no-first-run', '--allow-file-access-from-files',
+                        f'--user-data-dir={Path(folder) / "profile"}', '--no-pdf-header-footer',
+                        f'--print-to-pdf={ROOT / (OUT_NAME + ".pdf")}', html_path.as_uri()],
                        check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     finally:
-        shutil.rmtree(profile, ignore_errors=True)
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 if __name__ == '__main__':
-    build_docx()
-    build_pdf(build_html())
-    print(f'Built {OUT_NAME}: DOCX, HTML, PDF')
+    build_pdf()
+    print(f'Built {OUT_NAME}: PDF')

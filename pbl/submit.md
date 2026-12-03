@@ -27,15 +27,14 @@
     (본인 계정 로그인 필요, 추가 기능은 아직 배포 안 함)
 - **결과보고서**: `time_tracker/report/FINAL_REPORT.md` → PDF `FINAL_REPORT.pdf`
   - 추가 기능, 개선 사항 6건, 테스트 58개 반영
-  - 편집용 `FINAL_REPORT.docx`도 같은 내용으로 다시 만듦(`build_documents.py`)
 - **발표자료**: Claude 슬라이드 덱 11장
   (https://claude.ai/artifact/2vxizRjn6DbeVYsYmeuTyS)
   - "발표 전 추가" 슬라이드 추가, 검증 슬라이드 58개로 수정, 발표 약 5분 55초
   - PDF·PPTX는 덱 화면의 내보내기로 받기
 
-- **결과보고서 요약본(지정 서식 2)**: `time_tracker/report/SUMMARY_FORM.docx`·`.pdf`
+- **결과보고서 요약본(지정 서식 2)**: `time_tracker/report/SUMMARY_FORM.pdf`
   - 양식 `2. PBL 결과보고서 요약본(양식)_생성형AI.hwp`의 표 구조 그대로 채움(`build_summary_form.py`)
-  - 날짜·지도교수 서명란은 비워 둠. 한글(HWP)로 내야 하면 DOCX를 한글에서 열어 저장
+  - 조원·참여학생·날짜·서명란은 비워 둠
 
 ## 추가한 기능 (12월 3일)
 

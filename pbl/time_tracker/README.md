@@ -115,7 +115,7 @@ node pbl/time_tracker/browser_check.cjs
 요구사항 연결표·구조도·검증 결과·시연 순서는 [SUBMISSION.md](SUBMISSION.md)를 참고하세요.
 
 수업 양식에 맞춘 [5주 운영계획서](report/WEEKLY_PLAN.pdf)와 [결과보고서](report/FINAL_REPORT.pdf)를
-작성했습니다. 같은 폴더의 `.docx`는 편집용, `.md`는 원문입니다.
+작성했습니다. 같은 폴더의 `.md`가 원문입니다.
 
 다른 PC에서 인터넷 없이 발표하려면 [HTML 발표 ZIP](presentation/DAILY_PRESENTATION.zip)을
 전체 압축 해제한 뒤 `index.html`을 여세요. 12장 슬라이드·예시 시연·PDF 백업·발표 메모가 포함됩니다.

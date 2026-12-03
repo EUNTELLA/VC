@@ -1,6 +1,6 @@
 // Created: 2026-12-03 11:24:30
-// Python-free alternative to build_documents.py + export_pdf.cjs: converts the
-// submission Markdown to printable HTML and prints it to PDF with Edge/Chrome.
+// Converts the submission Markdown to HTML in a temp folder and prints it to PDF with Edge/Chrome,
+// so only the Markdown source and the PDF are kept.
 // Usage: node pbl/time_tracker/report/build_pdf.cjs [PRD|PROMPTS|FINAL_REPORT|WEEKLY_PLAN ...]
 const fs = require('node:fs');
 const path = require('node:path');
@@ -125,16 +125,16 @@ function build(name) {
   const title = (text.match(/^# (.+)$/m) || [, name])[1];
   // Images are referenced relative to the Markdown file, so the HTML sits beside a <base> pointing there.
   const base = pathToFileURL(path.dirname(source) + path.sep).href;
-  const htmlPath = path.join(ROOT, `${name}.html`);
+  const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'daily-pdf-'));
+  const htmlPath = path.join(profile, `${name}.html`);
   fs.writeFileSync(htmlPath, `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><base href="${base}"><title>${escapeHtml(title)}</title><style>${CSS}</style></head><body>${markdownToHtml(text)}</body></html>`, 'utf8');
   const browser = BROWSERS.find((candidate) => fs.existsSync(candidate));
   if (!browser) throw new Error('No Edge/Chrome found; set DAILY_BROWSER.');
   const pdfPath = path.join(ROOT, `${name}.pdf`);
-  const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'daily-pdf-'));
   execFileSync(browser, ['--headless', '--disable-gpu', '--no-first-run', '--allow-file-access-from-files', `--user-data-dir=${profile}`,
     '--no-pdf-header-footer', `--print-to-pdf=${pdfPath}`, pathToFileURL(htmlPath).href], { stdio: 'ignore', timeout: 60000 });
   fs.rmSync(profile, { recursive: true, force: true });
-  console.log(`Built ${name}: ${path.relative(process.cwd(), htmlPath)}, ${path.relative(process.cwd(), pdfPath)}`);
+  console.log(`Built ${name}: ${path.relative(process.cwd(), pdfPath)}`);
 }
 
 const names = process.argv.slice(2);
