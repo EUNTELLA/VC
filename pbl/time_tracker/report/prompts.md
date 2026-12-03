@@ -9,7 +9,7 @@
 ## 1단계 — 뼈대 + API 키 + AI 호출 (MVP)
 
 ```
-pbl/time_tracker/PRD.md를 참고해서 AI 타임트래커의 최소 동작 버전을 만들어줘.
+pbl/time_tracker/report/PRD.md를 참고해서 AI 타임트래커의 최소 동작 버전을 만들어줘.
 pbl/time_tracker/ 폴더에 index.html, style.css, script.js로 나누고, 서버나
 빌드 도구 없이 index.html을 여는 것만으로 동작해야 해.
 

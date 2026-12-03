@@ -24,7 +24,7 @@ function serviceWorker(fetchOverride) {
   const context = vm.createContext({ self: { location: { origin: 'https://daily.test' },
     addEventListener: (name, handler) => handlers.set(name, handler), clients: { claim: async () => {} }, skipWaiting: () => {} },
     caches, fetch, URL, Request, Response });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8').replace('__BUILD_VERSION__', 'test'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8').replace('__BUILD_VERSION__', 'test'), context);
   const lifecycle = name => { let promise; handlers.get(name)({ waitUntil: value => { promise = value; } }); return promise; };
   const request = (url, method = 'GET') => {
     let promise;
@@ -62,11 +62,11 @@ test('activation deletes only obsolete DAILY caches', async () => {
 });
 
 test('manifest icons exist at their declared PNG dimensions', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.webmanifest'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.webmanifest'), 'utf8'));
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.scope, '/');
   for (const icon of manifest.icons) {
-    const data = fs.readFileSync(path.join(__dirname, icon.src));
+    const data = fs.readFileSync(path.join(__dirname, '..', icon.src));
     const size = Number(icon.sizes.split('x')[0]);
     assert.equal(data.readUInt32BE(16), size); assert.equal(data.readUInt32BE(20), size);
   }

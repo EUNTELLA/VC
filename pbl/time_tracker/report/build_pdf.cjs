@@ -9,8 +9,8 @@ const { execFileSync } = require('node:child_process');
 
 const ROOT = __dirname;
 const SOURCES = {
-  PRD: path.join(ROOT, '..', 'PRD.md'),
-  PROMPTS: path.join(ROOT, '..', 'prompts.md'),
+  PRD: path.join(ROOT, 'PRD.md'),
+  PROMPTS: path.join(ROOT, 'prompts.md'),
   FINAL_REPORT: path.join(ROOT, 'FINAL_REPORT.md'),
   WEEKLY_PLAN: path.join(ROOT, 'WEEKLY_PLAN.md')
 };

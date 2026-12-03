@@ -4,7 +4,7 @@
 ## Purpose
 하루 일과를 자연어로 한 번에 입력하면 OpenRouter 경유 LLM이 이를 분석해
 시간대별 활동으로 구조화하고 타임라인/목록으로 자동 채워주는 개인용 웹앱.
-전체 요구사항/아키텍처 결정은 `PRD.md` 참고.
+전체 요구사항/아키텍처 결정은 `report/PRD.md` 참고.
 
 ## Progress
 - [x] Gaps, charts, month view, .ics (batch 3 of 3): pure `dayGaps`/`weekChartData`/`monthSummary`/`buildIcs` (tested in vm).
@@ -24,12 +24,12 @@
       category-related (timer, charts, monthly view, .ics) instead of the built-in constants.
 - [x] Presentation: the Claude Slides deck (11 slides) replaced the old 12-slide HTML pack, which was deleted
       (src/dist/ZIP/PDF). `presentation/` keeps only SLIDE_PROMPT.md, REHEARSAL.md and Q_AND_A.md.
-      worker.mjs/build_site.cjs still serve `/presentation/` if such assets are ever embedded.
+      Removed the obsolete presentation asset bundler and ZIP download header after checking current references.
 - [x] Stability pass: full midnight durations with registration-date ownership, neighboring-day
       overlap badges, separate sum/union/completed time; missed/unknown times do not contribute.
 - [x] Device-only manual/AI/template drafts, update-safe PWA shell and install assets,
       shared save/sync state, 50-row pagination and mobile input sizing.
-- [x] Added `pwa.test.cjs`, reproducible `browser_check.cjs` and loopback-only `preview_server.cjs`.
+- [x] Added `tests/pwa.test.cjs`, reproducible `browser_check.cjs` and loopback-only `preview_server.cjs`.
       Browser check uses two isolated contexts, synthetic identity and an in-memory SQLite DB.
       No real physical-device or production visitor sign-in test is claimed.
 - [x] Manual entry/edit/date moves, 10-second deletion undo, title/category/date search,
@@ -37,7 +37,7 @@
       conditional revisions and recoverable conflict choices. API settings remain device-local.
 - [x] `worker.mjs` is the server source; `prepare_site.cjs` prepares the existing Sites checkout,
       `build_site.cjs` embeds only public assets. Schema migration: `0000_daily_records.sql`.
-      Run `node --test pbl/time_tracker/script.test.cjs pbl/time_tracker/sync.test.mjs` from root.
+      Run `node --test pbl/time_tracker/tests/script.test.cjs pbl/time_tracker/tests/sync.test.mjs` from root.
 - [x] Added cream/sage home dashboard from updated user reference: weekly progress,
       category goal cards, today's activity actions, home tab and floating AI input.
       Hero falls back to recorded days when no weekly goals exist; no sample records are shipped.
@@ -51,7 +51,7 @@
       This is a separate Sites Git checkout, ignored by the parent coursework repository.
 - [x] Launch config reads root `.env` then project `.env`; generated config is ignored.
 - [x] AI submissions retain their original date across navigation and preserve new drafts.
-- [x] Added offline regression checks: `node --test script.test.cjs`.
+- [x] Added offline regression checks: `node --test tests/script.test.cjs`.
 - [x] MVP 구현 완료: 설정(API 키/모델) → 하루 텍스트 제출 → OpenRouter 호출 →
       JSON 파싱/정규화 → 타임라인(시각 있음) + 미지정 목록(시각 없음) 렌더링 →
       `localStorage` 날짜별 저장, 개별 삭제, 오늘 전체 삭제.
@@ -71,10 +71,10 @@
 LLM 호출만 예외적으로 외부 API(OpenRouter)를 브라우저에서 직접 `fetch`.
 
 ## Files
-- `PRD.md` — 요구사항 및 아키텍처 결정(서버 미사용, OpenRouter 직접 호출,
+- `report/PRD.md` — 요구사항 및 아키텍처 결정(서버 미사용, OpenRouter 직접 호출,
   입력 방식, 결과 화면 분기 기준 등).
 - `README.md` — 사용자용 소개/실행 방법/사용법.
-- `prompts.md` — 앱을 처음부터 만드는 5단계 개발 프롬프트(단계별로 PRD의
+- `report/prompts.md` — 앱을 처음부터 만드는 5단계 개발 프롬프트(단계별로 PRD의
   수용 기준 AC 번호로 확인).
 - `index.html` — 날짜 선택, 주간 스트립, 활동 카드, 노트, 통계, 관리 화면과
   하단 메뉴. `#ai-fab`은 하단 AI 입력 버튼이다. 시스템 글꼴을 사용한다.
@@ -132,7 +132,7 @@ LLM 호출만 예외적으로 외부 API(OpenRouter)를 브라우저에서 직�
   (`parseAIContent`)으로 JSON 출력을 확보한다.
 - API 키는 `localStorage`에 평문으로 저장되고 브라우저에서 OpenRouter로
   직접 호출된다 — 본인만 쓰는 개인 도구라는 전제하의 의도적 선택
-  (`PRD.md` "아키텍처 결정" 참고). 공유 PC나 여러 사람이 쓰는 배포 환경에는
+  (`report/PRD.md` "아키텍처 결정" 참고). 공유 PC나 여러 사람이 쓰는 배포 환경에는
   부적합하다.
 - 같은 날 여러 번 제출하면 기존 기록을 덮어쓰지 않고 새 항목을 추가한다.
   잘못 추출된 항목은 직접 수정 폼에서 고친다.

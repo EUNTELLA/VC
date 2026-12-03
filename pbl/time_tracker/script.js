@@ -1701,14 +1701,6 @@ function closeAiPanel() {
   els.aiFab.setAttribute('aria-expanded', 'false');
 }
 
-function toggleAiPanel() {
-  if (els.aiPanel.classList.contains('hidden')) {
-    openAiPanel();
-  } else {
-    closeAiPanel();
-  }
-}
-
 function openSettingsModal() {
   const stored = loadStoredSettings();
   const settings = loadSettings();

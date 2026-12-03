@@ -45,10 +45,10 @@
 ### 3. 콘텐츠 출처
 첨부 자료만 근거로 쓰고, 첨부에 없는 수치·기능·사용자 반응을 만들어 넣지 마라.
 - `report/FINAL_REPORT.md` — 문제 정의, 구조, 이론 연결, 개선 사항, 테스트 결과(1차 출처)
-- `SUBMISSION.md` — 요구사항별 구현·검증 연결표, 시간 집계 기준, 5분 시연 순서
+- `report/SUBMISSION.md` — 요구사항별 구현·검증 연결표, 시간 집계 기준, 5분 시연 순서
 - `presentation/REHEARSAL.md` — 슬라이드별 원고와 시간 배분(발표자 노트의 기준)
 - `presentation/Q_AND_A.md` — 예상 질문과 답변
-- `PRD.md` — 요구사항(FR 번호)과 아키텍처 결정
+- `report/PRD.md` — 요구사항(FR 번호)과 아키텍처 결정
 - `evidence/*.png` — 화면 증거(예시 데이터), `report/architecture.png` — 구조도
 
 반드시 지킬 사실:

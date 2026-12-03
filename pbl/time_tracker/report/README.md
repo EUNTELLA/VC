@@ -3,10 +3,11 @@
 
 | 문서 | 제출용 | 원문 |
 |---|---|---|
-| PRD | [PDF](PRD.pdf) | [Markdown](../PRD.md) |
-| 단계별 개발 프롬프트 | [PDF](PROMPTS.pdf) | [Markdown](../prompts.md) |
+| PRD | [PDF](PRD.pdf) | [Markdown](PRD.md) |
+| 단계별 개발 프롬프트 | [PDF](PROMPTS.pdf) | [Markdown](prompts.md) |
 | 11–15주차 운영계획서 | [PDF](WEEKLY_PLAN.pdf) | [Markdown](WEEKLY_PLAN.md) |
 | 결과보고서 | [PDF](FINAL_REPORT.pdf) | [Markdown](FINAL_REPORT.md) |
+| 구현·검증 연결표 | — | [Markdown](SUBMISSION.md) |
 | 결과보고서 요약본(서식 2) | [PDF](SUMMARY_FORM.pdf) | `build_summary_form.py` |
 
 원문을 수정한 뒤 `node pbl/time_tracker/report/build_pdf.cjs PRD PROMPTS FINAL_REPORT WEEKLY_PLAN`으로

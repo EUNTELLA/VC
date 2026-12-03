@@ -13,21 +13,6 @@ for (const size of [180, 192, 512]) assets[`/icon-${size}.png`] = { type: 'image
 const sw = fs.readFileSync(path.join(project, 'public/sw.js'), 'utf8');
 const version = createHash('sha256').update(JSON.stringify(assets)).update(sw).digest('hex').slice(0, 16);
 assets['/sw.js'] = { type: 'text/javascript; charset=utf-8', body: sw.replace('__BUILD_VERSION__', version) };
-const presentation = path.join(project, 'public/presentation');
-function addPresentation(directory) {
-  for (const entry of fs.readdirSync(directory, { withFileTypes:true })) {
-    const filename = path.join(directory, entry.name);
-    if (entry.isDirectory()) { addPresentation(filename); continue; }
-    if (!entry.isFile()) throw new Error('Presentation assets must be regular files.');
-    const name = '/' + path.relative(path.join(project, 'public'), filename).split(path.sep).join('/');
-    const extension = path.extname(entry.name);
-    const types = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.png':'image/png', '.pdf':'application/pdf', '.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.zip':'application/zip', '.txt':'text/plain; charset=utf-8', '.bat':'application/octet-stream', '.svg':'image/svg+xml' };
-    if (!types[extension]) throw new Error('Unsupported presentation asset: ' + extension);
-    const binary = ['.png','.pdf','.docx','.zip'].includes(extension);
-    assets[name] = { type:types[extension], body:fs.readFileSync(filename).toString(binary ? 'base64' : 'utf8'), ...(binary ? {encoding:'base64'} : {}) };
-  }
-}
-if (fs.existsSync(presentation)) addPresentation(presentation);
 const source = fs.readFileSync(path.join(project, 'worker.mjs'), 'utf8');
 const output = path.join(project, 'dist/server');
 fs.mkdirSync(output, { recursive: true });

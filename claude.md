@@ -32,7 +32,7 @@ Current contents (see each path's own `claude.md` for details):
 - `pbl/time_tracker/` — AI-chat time tracker: paste a whole day's
   activities in natural language, an LLM (called directly from the
   browser via OpenRouter, using a user-supplied key) extracts them into
-  a timeline/untimed-activity list (see `pbl/time_tracker/PRD.md`)
+  a timeline/untimed-activity list (see `pbl/time_tracker/report/PRD.md`)
 
 ## Commands
 

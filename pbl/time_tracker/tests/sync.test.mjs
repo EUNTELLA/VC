@@ -4,15 +4,15 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createWorker } from './worker.mjs';
+import { createWorker } from '../worker.mjs';
 const require = createRequire(import.meta.url);
-const DailySync = require('./sync.js');
+const DailySync = require('../sync.js');
 const KEY = 'pbl_timetracker_day_2026-12-02';
 const value = notes => ({ motto: '', notes });
 
 function database() {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('./0000_daily_records.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../0000_daily_records.sql', import.meta.url), 'utf8'));
   const prepare = sql => {
     const statement = db.prepare(sql);
     return { bind: (...args) => ({ all: async () => ({ results: statement.all(...args) }), first: async () => statement.get(...args) || null }) };
@@ -138,17 +138,23 @@ test('an expired login page is reported without clearing pending changes', async
   assert.equal(JSON.parse(a.store.getItem(KEY)).notes, 'Pending');
 });
 
-test('presentation directory routes and ZIP downloads preserve the API boundary', async () => {
+test('app shell and binary icons preserve the API boundary', async () => {
+  const icon = Buffer.from([137, 80, 78, 71]);
   const worker = createWorker({
-    '/presentation/index.html': {type:'text/html',body:'<h1>DAILY presentation</h1>'},
-    '/presentation/DAILY_PRESENTATION.zip': {type:'application/zip',encoding:'base64',body:Buffer.from('zip fixture').toString('base64')}
+    '/index.html': { type: 'text/html', body: '<h1>DAILY</h1>' },
+    '/icon-192.png': { type: 'image/png', encoding: 'base64', body: icon.toString('base64') },
+    '/sw.js': { type: 'text/javascript', body: '// app shell' }
   });
-  const directory = await worker.fetch(new Request('https://daily.test/presentation/'), {});
-  assert.equal(directory.status, 200); assert.match(await directory.text(), /presentation/);
-  const redirect = await worker.fetch(new Request('https://daily.test/presentation'), {});
-  assert.equal(redirect.headers.get('location'), 'https://daily.test/presentation/');
-  const archive = await worker.fetch(new Request('https://daily.test/presentation/DAILY_PRESENTATION.zip'), {});
-  assert.match(archive.headers.get('content-disposition'), /attachment/); assert.equal(await archive.text(), 'zip fixture');
+  const page = await worker.fetch(new Request('https://daily.test/'), {});
+  assert.equal(page.status, 200); assert.match(await page.text(), /DAILY/);
+  const image = await worker.fetch(new Request('https://daily.test/icon-192.png'), {});
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), icon);
+  const head = await worker.fetch(new Request('https://daily.test/icon-192.png', { method: 'HEAD' }), {});
+  assert.equal(head.status, 200); assert.equal((await head.arrayBuffer()).byteLength, 0);
+  const sw = await worker.fetch(new Request('https://daily.test/sw.js'), {});
+  assert.equal(sw.headers.get('service-worker-allowed'), '/');
+  assert.equal((await worker.fetch(new Request('https://daily.test/presentation/'), {})).status, 404);
   assert.equal((await worker.fetch(new Request('https://daily.test/api/sync'), {})).status, 401);
 });
 
@@ -164,7 +170,7 @@ test('custom categories sync across devices and the server validates custom cate
   await b.client.sync();
   assert.equal(JSON.parse(b.store.getItem(CATEGORIES))[0].name, '독서');
   assert.equal(JSON.parse(b.store.getItem(ENTRIES))[0].category, 'c_read1234');
-  const { validRecord } = await import('./worker.mjs');
+  const { validRecord } = await import('../worker.mjs');
   assert.equal(validRecord(ENTRIES, [{ id: '1', title: 'x', category: 'Bad Id', status: null, startTime: null, endTime: null }]), false);
   assert.equal(validRecord(CATEGORIES, [{ id: 'c_dup00001', name: 'a' }, { id: 'c_dup00001', name: 'b' }]), false);
   assert.equal(validRecord(CATEGORIES, [{ id: 'sleep', name: 'a' }]), false);

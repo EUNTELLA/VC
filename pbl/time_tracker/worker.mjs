@@ -55,7 +55,6 @@ export function createWorker(assets = {}) {
       const body = request.method === 'HEAD' ? null : asset.encoding === 'base64' ? Uint8Array.from(atob(asset.body), character => character.charCodeAt(0)) : asset.body;
       const headers = { 'Content-Type': asset.type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' };
       if (url.pathname === '/sw.js') headers['Service-Worker-Allowed'] = '/';
-      if (url.pathname.endsWith('.zip')) headers['Content-Disposition'] = 'attachment; filename="DAILY_PRESENTATION.zip"';
       return new Response(body, { headers });
     }
     const owner = request.headers.get('oai-authenticated-user-id');

@@ -38,7 +38,7 @@ flowchart LR
 | 요구 | 구현 | 검증 근거 |
 |---|---|---|
 | 하루 이야기에서 활동 추출 | AI 입력·JSON 파싱·정규화·템플릿 적용 | AI 요청 날짜 고정·입력 보존 테스트. 실제 모델 응답 품질은 수동 검증 대상 |
-| 직접 추가·수정·날짜 이동 (FR-38) | 입력 폼·ID 유지·두 날짜 저장 실패 시 복구 | `script.test.cjs` 수동 입력·이동·오래된 편집 방지·저장 실패 테스트 |
+| 직접 추가·수정·날짜 이동 (FR-38) | 입력 폼·ID 유지·두 날짜 저장 실패 시 복구 | `tests/script.test.cjs` 수동 입력·이동·오래된 편집 방지·저장 실패 테스트 |
 | 실수 복구 (FR-39) | 활동·하루·템플릿 삭제 후 10초 되돌리기 | 새 활동을 유지하며 삭제 항목만 복원하는 테스트 및 브라우저 클릭 검증 |
 | 과거 기록 검색 (FR-40) | 제목 키워드·분류·기간, 최근 100건 표시 | 조건 조합·양 끝 날짜·잘못된 기간 테스트 및 실제 검색 화면 |
 | 주간 회고·목표 (FR-41) | 선택한 주와 전주 비교, 각 주의 목표 달성률 | 주별 목표 구분·전주 비교·초과 달성 집계 테스트 |
@@ -71,7 +71,7 @@ flowchart LR
 다음 명령은 유료 AI를 호출하지 않는다.
 
 ```powershell
-node --test pbl/time_tracker/script.test.cjs pbl/time_tracker/sync.test.mjs pbl/time_tracker/pwa.test.cjs
+node --test pbl/time_tracker/tests/script.test.cjs pbl/time_tracker/tests/sync.test.mjs pbl/time_tracker/tests/pwa.test.cjs
 node pbl/time_tracker/prepare_site.cjs
 node pbl/time_tracker/browser_check.cjs
 ```
@@ -93,15 +93,15 @@ node pbl/time_tracker/browser_check.cjs
 9. 유효한 manifest·아이콘과 API 응답 캐시 제외.
 10. 긴 제목 120개를 50/100/120개씩 펼치기, 다섯 화면 너비의 가로 넘침 검사.
 
-기계 판독 결과: [browser-report.json](evidence/browser-report.json).
+기계 판독 결과: [browser-report.json](../evidence/browser-report.json).
 스크린샷은 실제 사용자 데이터가 아닌 로컬 검증용 예시 기록이다.
 
 | 화면 | 증거 |
 |---|---|
-| 기록 수정·보관 초안 | [mobile-editor.png](evidence/mobile-editor.png) |
-| 동시 수정 충돌 안내 | [sync-conflict.png](evidence/sync-conflict.png) |
-| 초안 보관 후 새 버전 적용 | [pwa-update.png](evidence/pwa-update.png) |
-| 시간 집계를 구분한 통계 | [mobile-stats.png](evidence/mobile-stats.png) |
+| 기록 수정·보관 초안 | [mobile-editor.png](../evidence/mobile-editor.png) |
+| 동시 수정 충돌 안내 | [sync-conflict.png](../evidence/sync-conflict.png) |
+| 초안 보관 후 새 버전 적용 | [pwa-update.png](../evidence/pwa-update.png) |
+| 시간 집계를 구분한 통계 | [mobile-stats.png](../evidence/mobile-stats.png) |
 
 ## 5분 시연 순서
 

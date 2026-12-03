@@ -14,10 +14,10 @@
 
 ## 준비 상태 (2026-12-03)
 
-- **PRD**: `time_tracker/PRD.md` → PDF `time_tracker/report/PRD.pdf`
+- **PRD**: `time_tracker/report/PRD.md` → PDF `time_tracker/report/PRD.pdf`
   - 6개 절(개요·FR·NFR·데이터 모델·범위 제외·수용 기준), FR-01~69, AC-01~28
   - 웹앱 확장·추가 기능을 2장 FR로 합치고, 1.4 아키텍처를 로컬/온라인(Worker + D1) 구조로 고침
-- **개발 프롬프트**: `time_tracker/prompts.md` (5단계, 단계별 수용 기준 표시)
+- **개발 프롬프트**: `time_tracker/report/prompts.md` (5단계, 단계별 수용 기준 표시)
   - 제출용 PDF: `time_tracker/report/PROMPTS.pdf`
 - **결과물**
   - 로컬 실행 ZIP: `submission/DAILY_local_app.zip` (압축 해제 후 `Open_App.bat` 또는 `index.html`)

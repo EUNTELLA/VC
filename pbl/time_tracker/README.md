@@ -84,10 +84,19 @@ AI 기능을 쓰려면 **메뉴 → AI 연결 설정**에 본인의 OpenRouter A
 이 폴더 값이 루트보다 우선하고, 앱에서 저장한 설정이 최종 우선합니다. `.env.example`이 예시입니다.
 로컬 모드는 서버 없이 동작하고 기록은 해당 브라우저에만 저장합니다.
 
+## 폴더 안내
+
+- `report/`: PRD·개발 프롬프트·구현 검증표·제출 보고서와 PDF
+- `presentation/`: 발표 원고·예상 질문·슬라이드 제작 프롬프트
+- `evidence/`: 브라우저 검증 결과와 화면 증거
+- `tests/`: 앱 로직·동기화·PWA 자동 테스트
+
+전체 제출 안내는 [PBL 안내](../README.md)와 [제출 현황](../submit.md)을 참고하세요.
+
 ## 개발·검증
 
 ```powershell
-node --test pbl/time_tracker/script.test.cjs pbl/time_tracker/sync.test.mjs pbl/time_tracker/pwa.test.cjs
+node --test pbl/time_tracker/tests/script.test.cjs pbl/time_tracker/tests/sync.test.mjs pbl/time_tracker/tests/pwa.test.cjs
 node pbl/time_tracker/prepare_site.cjs
 node pbl/time_tracker/browser_check.cjs
 ```
@@ -108,11 +117,11 @@ node pbl/time_tracker/browser_check.cjs
 | `pwa.js`, `sw.js`, `manifest.webmanifest`, `icon-*` | 설치·오프라인 화면 캐시·안전한 업데이트 |
 | `worker.mjs`, `0000_daily_records.sql` | 계정별 동기화 API·DB 스키마 |
 | `prepare_site.cjs`, `build_site.cjs` | 배포 소스 준비·서버 자산 빌드 |
-| `script.test.cjs`, `sync.test.mjs` | 앱 로직·서버·동기화 검증 |
-| `pwa.test.cjs`, `browser_check.cjs`, `preview_server.cjs` | 캐시 정책·브라우저 회귀 검증 |
+| `tests/script.test.cjs`, `tests/sync.test.mjs` | 앱 로직·서버·동기화 검증 |
+| `tests/pwa.test.cjs`, `browser_check.cjs`, `preview_server.cjs` | 캐시 정책·브라우저 회귀 검증 |
 | `Open_App.bat`, `build_config.ps1` | 로컬 실행·환경 설정 생성 |
 
-요구사항 연결표·구조도·검증 결과·시연 순서는 [SUBMISSION.md](SUBMISSION.md)를 참고하세요.
+요구사항 연결표·구조도·검증 결과·시연 순서는 [SUBMISSION.md](report/SUBMISSION.md)를 참고하세요.
 
 수업 양식에 맞춘 [5주 운영계획서](report/WEEKLY_PLAN.pdf)와 [결과보고서](report/FINAL_REPORT.pdf)를
 작성했습니다. 같은 폴더의 `.md`가 원문입니다.

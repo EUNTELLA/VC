@@ -19,7 +19,7 @@ function createApp(initial = []) {
     setTimeout: () => 1,
     clearTimeout: () => {}
   });
-  const source = fs.readFileSync(path.join(__dirname, 'script.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
   vm.runInContext(source.replace(/init\(\);\s*$/, ''), context);
   vm.runInContext(`
     const fakeElement = () => {
@@ -124,7 +124,7 @@ test('backup restore rolls back earlier writes if storage fills up', async () =>
 });
 
 test('page initializes with its real HTML element IDs', () => {
-  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]));
   const makeElement = () => ({
     value: '', style: {}, classList: { add() {}, remove() {}, toggle() {} },
@@ -139,7 +139,7 @@ test('page initializes with its real HTML element IDs', () => {
     },
     setInterval() {}
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, 'script.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8'), context);
   assert.match(elements.get('date-text').textContent, /\d{4}/);
   assert.equal(elements.get('submit-btn').disabled, true);
 });
