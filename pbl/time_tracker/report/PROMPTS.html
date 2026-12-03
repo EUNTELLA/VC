@@ -1,0 +1,127 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><base href="file:///C:/Users/YUHAN/Desktop/VC/pbl/time_tracker/"><title>AI 채팅 타임트래커 — 클로드 코드 구현용 5단계 프롬프트</title><style>@page{size:A4;margin:18mm 17mm 19mm}*{box-sizing:border-box}
+body{font-family:'Malgun Gothic','맑은 고딕',sans-serif;color:#222a36;font-size:13px;line-height:1.8;margin:0}
+h1{font-size:26px;color:#20295f;margin:0 0 14px;letter-spacing:-.7px}
+h2{font-size:19px;color:#20295f;margin:27px 0 12px;break-after:avoid}
+h3{font-size:15px;color:#303c64;margin:21px 0 9px;break-after:avoid}
+p{margin:0 0 12px;orphans:3;widows:3}
+table{border-collapse:collapse;width:100%;margin:15px 0 20px;font-size:11px;line-height:1.7}
+th,td{border:1px solid #adb8cb;padding:8px 10px;overflow-wrap:anywhere;vertical-align:top;text-align:left}
+th{background:#20295f;color:#fff}tr:nth-child(even) td{background:#eef3fa}tr{break-inside:avoid}
+pre{white-space:pre-wrap;background:#f4f6fa;border:1px solid #d5dbe6;border-radius:6px;padding:12px 14px;font-size:11.5px;line-height:1.7;break-inside:avoid}
+code{font-family:Consolas,'Malgun Gothic',monospace;font-size:.95em}p code,li code,td code{background:#f1f3f7;padding:0 3px}
+img{display:block;max-width:100%;height:auto;margin:12px auto 18px}a{color:#254e83;text-decoration:none}
+ul,ol{padding-left:24px}li{margin:4px 0}blockquote{margin:0 0 12px;padding:6px 14px;border-left:3px solid #adb8cb;color:#4a5568}</style></head><body><h1>AI 채팅 타임트래커 — 클로드 코드 구현용 5단계 프롬프트</h1>
+<p><code>PRD.md</code>를 바탕으로 앱을 단계적으로 완성하기 위한 프롬프트. 각 단계를 클로드 코드에 순서대로 입력하고, 단계 끝의 <strong>확인</strong> 항목(PRD 6장 수용 기준)을 직접 점검한 뒤 다음 단계로 넘어간다. 한 번에 다 만들어 달라고 하면 AI 응답 파싱, 시간 계산 같은 핵심 로직을 검증 없이 통째로 받게 되어 오류를 찾기 어렵다.</p>
+<h2>1단계 — 뼈대 + API 키 + AI 호출 (MVP)</h2>
+<pre><code>pbl/time_tracker/PRD.md를 참고해서 AI 타임트래커의 최소 동작 버전을 만들어줘.
+pbl/time_tracker/ 폴더에 index.html, style.css, script.js로 나누고, 서버나
+빌드 도구 없이 index.html을 여는 것만으로 동작해야 해.
+
+이번 단계에서는 아래만 구현해줘:
+1. API 키 공급 (PRD FR-31~33, NFR-03)
+   - ⚙️ 설정 모달: OpenRouter API 키 + 모델(추천 3개 드롭다운 + 직접 입력).
+     localStorage 키 pbl_timetracker_settings에 저장.
+   - .env의 OPENROUTER_API_KEY / OPENROUTER_MODEL을 읽어 config.js
+     (window.APP_CONFIG)를 만드는 build_config.ps1과, 이를 실행한 뒤
+     index.html을 여는 Open_App.bat. 설정 모달 값이 .env보다 우선.
+   - .env와 config.js는 .gitignore에 추가하고, 형식 예시용 .env.example 작성.
+2. AI 호출 (PRD FR-03, FR-06~08, NFR-06~07)
+   - 텍스트 영역 + 제출 버튼 하나(멀티턴 챗봇 아님). 브라우저에서
+     OpenRouter Chat Completions API를 직접 fetch.
+   - 시스템 프롬프트로 PRD 4장 &quot;AI 응답 계약&quot;의 entries 형식 JSON만
+     출력하게 하고, 시각이 불확실하면 null로 두라고 명시해.
+   - response_format은 보내지 마(모델마다 지원이 달라 요청이 거부될 수 있음).
+     대신 코드펜스 제거 → JSON.parse → 실패 시 첫 {...} 블록 추출 순으로
+     방어적으로 파싱하고, category/status/시각은 허용 값만 받아 정규화해.
+3. 저장과 표시
+   - 날짜별 localStorage 키 pbl_timetracker_entries_&lt;YYYY-MM-DD&gt;에 추가(append).
+   - 시작 시각이 있는 항목은 간단한 세로 타임라인에, 없는 항목은 별도 목록에
+     표시. 항목별 삭제 버튼.
+4. 오류 처리 (PRD FR-34~37): 키 없음/빈 입력이면 제출 버튼 비활성화,
+   HTTP 오류는 OpenRouter 오류 메시지를 그대로 표시.
+
+다이어리 디자인, 주간 보기, 템플릿은 아직 만들지 마.</code></pre>
+<p><strong>확인:</strong> AC-01, AC-02, AC-03, AC-04, AC-05, AC-17, AC-18</p>
+<h2>2단계 — 다이어리 기록지 레이아웃 + 플로팅 AI 버튼</h2>
+<pre><code>pbl/time_tracker/를 이어서 작업해줘. image.png(종이 데일리 플래너)를 참고해서
+화면을 다이어리 기록지 형태로 바꿔줘. 데이터 구조와 AI 호출 로직은 그대로 둬.
+
+- 모눈종이 배경의 기록지 한 장을 메인 화면으로 (PRD FR-10~14):
+  - 상단: 날짜(요일 포함, 예: 2026. 11. 26 (목)).
+  - 왼쪽: &quot;시간 기록&quot; 세로 타임라인. 04시부터 다음날 03시까지 24칸.
+    활동 블록은 카테고리별 파스텔 형광펜 색(반투명, mix-blend-mode: multiply).
+    종료 시각이 없으면 고정 높이 + 점선 밑줄 블록.
+  - 04시 이전에 시작해 04시 이후에 끝나는 활동(예: 00:30~07:00 수면)은
+    04시부터 그리고, 자정을 넘기는 활동은 다음날로 이어진 것으로 계산해.
+    블록 위치/길이 계산은 나중에 주간 합계에서도 쓸 수 있게 함수 하나로 분리해.
+  - 오늘이면 현재 시각을 빨간 가로선으로 표시(1분마다 갱신).
+  - 오른쪽: 시각 없는 활동 목록(&quot;할 일 · 시간 미지정 활동&quot;).
+  - 활동명 등 손글씨 느낌 부분은 Google Fonts의 Gaegu 폰트(시스템 폰트 대체).
+- AI 입력창은 화면에서 빼고, 오른쪽 아래 플로팅 버튼(✨)을 누르면 뜨는
+  패널로 옮겨줘 (PRD FR-01~02, FR-05):
+  - × / Esc / 버튼 재클릭으로 닫힘, Ctrl+Enter로 제출.
+  - 제출에 성공하면 패널을 닫고 &quot;활동 N개를 기록했어요&quot; 토스트를 띄워.
+    오류는 패널 안에 표시.
+- 760px 이하에서는 한 열로 쌓이게 해줘 (NFR-11).</code></pre>
+<p><strong>확인:</strong> AC-02, AC-04, AC-08(타임라인 위치 부분)</p>
+<h2>3단계 — 할 일 완료 표시 + 다짐 + 보고 느낀 것</h2>
+<pre><code>pbl/time_tracker/를 이어서 작업해줘. 이번 단계에서는 기록지의 나머지 칸을
+채워줘.
+
+- 할 일 완료 표시 (PRD FR-09, FR-16):
+  - Entry에 status: 'done' | 'missed' | null 필드 추가.
+  - 할 일 항목 앞 동그라미 클릭 시 ○(완료) → ✕(못 함, 취소선) → 비움 순환.
+  - 시스템 프롬프트에 &quot;끝냈다&quot;→done, &quot;못 했다&quot;→missed 추출 규칙 추가.
+- 한 줄 다짐 + 보고 느낀 것 (PRD FR-10, FR-18):
+  - 기록지 상단에 &quot;한 줄 다짐&quot; 입력칸, 오른쪽 할 일 아래에 &quot;보고 느낀 것&quot;
+    줄노트 모양 textarea. 둘 다 입력 즉시 저장
+    (localStorage 키 pbl_timetracker_day_&lt;YYYY-MM-DD&gt;, { motto, notes }).
+  - AI 응답 계약에 &quot;reflection&quot;: { &quot;notes&quot;: string | null } 추가. 입력에 느낀
+    점이 있을 때만 채우고 없으면 반드시 null(지어내지 말 것). AI가 채울 때는
+    기존 내용 뒤에 줄바꿈으로 덧붙여.
+  - 토스트에 느낀 점이 추가됐는지도 표시.
+- &quot;이 날 기록 지우기&quot; 버튼은 확인 후 활동 + 다짐 + 느낀 점을 모두 지우게 해줘
+  (PRD FR-19).</code></pre>
+<p><strong>확인:</strong> AC-07, AC-09, AC-16(다른 날짜 확인은 4단계 이후)</p>
+<h2>4단계 — WEEKLY 주간 보기</h2>
+<pre><code>pbl/time_tracker/를 이어서 작업해줘. 이번 단계에서는 기록지 위에 이번 주
+주간 보기를 추가해줘 (PRD FR-20~23).
+
+- 이번 주 일요일~토요일 7칸 스트립. 각 칸에:
+  날짜, 요일(일=빨강, 토=파랑), 그날 기록된 총 시간, 카테고리 비율 막대,
+  할 일 완료 수(○ 완료/전체). 오늘은 강조 표시.
+- 총 시간은 2단계에서 분리한 블록 길이 계산 함수를 그대로 써서, 타임라인에
+  그려지는 길이와 합계가 항상 일치하게 해줘.
+- 스트립 오른쪽 위에 이번 주 기록 시간 합계.
+- 칸을 누르면 기록지가 그 날짜로 바뀐다. 지금 TODAY 고정으로 되어 있는
+  읽기/쓰기를 전부 &quot;선택한 날짜&quot; 기준으로 바꿔서, AI 입력·삭제·상태 토글·
+  다짐·느낀 점이 선택한 날짜에 저장되게 해줘. AI 프롬프트에도 기록할 날짜와
+  실제 오늘 날짜를 둘 다 알려줘.
+- 현재 시각 선은 오늘을 보고 있을 때만 표시.
+- 기록이 바뀌면 주간 칸과 합계도 즉시 갱신.
+- 이번 주 밖으로 이동하는 기능은 만들지 마 (PRD 5장 범위 제외).</code></pre>
+<p><strong>확인:</strong> AC-08(주간 합계 부분), AC-10, AC-11, AC-16</p>
+<h2>5단계 — 템플릿</h2>
+<pre><code>pbl/time_tracker/를 이어서 작업해줘. 이번 단계에서는 반복 일과를 템플릿으로
+저장해 두고 이름만 언급해도 추가되게 해줘 (PRD FR-24~30, NFR-08).
+
+- 저장: localStorage 키 pbl_timetracker_templates,
+  [{ id, name, entries: [{ title, category, startTime, endTime }] }].
+- 헤더에 📋 템플릿 버튼 → 관리 모달:
+  - 저장된 템플릿 목록(이름 + 활동 요약) + 삭제.
+  - 새 템플릿: 이름 + 자연어 설명 → &quot;AI로 만들기&quot;(기존 추출 프롬프트 재사용),
+    또는 &quot;선택한 날 기록으로 저장&quot;(status는 빼고 저장).
+  - 같은 이름(공백·대소문자 무시)이면 덮어쓰기.
+- AI 입력에서 템플릿 사용:
+  - 템플릿이 있으면 시스템 프롬프트에 템플릿 목록을 넣고, 사용자가 템플릿
+    이름을 언급하면 항목을 풀어 쓰지 말고 &quot;templates&quot;: [&quot;이름&quot;]으로만 돌려주게 해.
+  - 앱이 이름을 매칭해서 저장된 항목을 시각 그대로 펼쳐 추가해줘. AI가
+    템플릿 시각을 다시 쓰다가 바꾸는 일이 없게 하려는 거야.
+  - 단, &quot;출근 루틴인데 30분 늦게&quot;처럼 일부를 바꾸면 templates에 넣지 말고
+    바뀐 항목을 entries로 직접 쓰게 해.
+  - 토스트에 사용된 템플릿 이름 표시.
+- AI 패널에 &quot;바로 넣기&quot; 칩: 템플릿별 버튼을 누르면 AI 호출 없이 선택한
+  날짜에 바로 추가.
+
+작업이 끝나면 PRD.md와 claude.md에 템플릿 내용을 반영해줘.</code></pre>
+<p><strong>확인:</strong> AC-12, AC-13, AC-14, AC-15, AC-19</p></body></html>
