@@ -12,34 +12,37 @@
 - **PBL 결과보고서 요약본 1부**: 지정 서식
 - **발표자료**: 최종 마지막 날 발표, 가능하면 시연
 
-## 준비 상태
+## 준비 상태 (2026-12-03)
 
-- **PRD**: `time_tracker/PRD.md`
-  - 필요한 6개 절(개요·FR·NFR·데이터 모델·범위 제외·수용 기준)이 모두 있음
-  - 남은 일: 맨 앞 "웹앱 확장" 절을 2장 FR로 합치기, 1.4 아키텍처의 "서버 없음"을
-    현재 구조(Worker + D1)로 고치기, 추가 기능 FR 반영 후 PDF 만들기
+- **PRD**: `time_tracker/PRD.md` → PDF `time_tracker/report/PRD.pdf`
+  - 6개 절(개요·FR·NFR·데이터 모델·범위 제외·수용 기준), FR-01~69, AC-01~28
+  - 웹앱 확장·추가 기능을 2장 FR로 합치고, 1.4 아키텍처를 로컬/온라인(Worker + D1) 구조로 고침
 - **개발 프롬프트**: `time_tracker/prompts.md` (5단계, 단계별 수용 기준 표시)
   - 제출용 PDF: `time_tracker/report/PROMPTS.pdf`
 - **결과물**
+  - 로컬 실행 ZIP: `submission/DAILY_local_app.zip` (압축 해제 후 `Open_App.bat` 또는 `index.html`)
+    - 앱·서버 소스·테스트·README·PRD 포함, `.env`·`config.js`(API 키) 제외
+    - 새 폴더에 풀어 테스트 58개 통과, 화면 열림 확인
   - 배포 URL: https://daily-time-tracker-vc.wry-note-9469.chatgpt.site
-    (현재 본인 계정 로그인 필요 → 평가자가 열 수 없을 수 있음)
-  - 로컬 실행: `time_tracker/` 폴더, `Open_App.bat` 더블클릭
-  - 남은 일: 추가 기능 완료 후 실행 파일 ZIP 만들기
-- **결과보고서**: `time_tracker/report/FINAL_REPORT` (md·pdf·docx)
-  - 남은 일: 추가 기능과 테스트 수 반영, "지정 서식"과 목차 대조
-- **발표자료**: Claude 슬라이드 덱 10장
+    (본인 계정 로그인 필요, 추가 기능은 아직 배포 안 함)
+- **결과보고서**: `time_tracker/report/FINAL_REPORT.md` → PDF `FINAL_REPORT.pdf`
+  - 추가 기능, 개선 사항 6건, 테스트 58개 반영
+  - `FINAL_REPORT.docx`는 12월 2일 버전 그대로(이 PC에 Python이 없어 다시 만들지 못함)
+- **발표자료**: Claude 슬라이드 덱 11장
   (https://claude.ai/artifact/2vxizRjn6DbeVYsYmeuTyS)
-  - 기존 HTML 발표 패키지: `time_tracker/presentation/`
-  - 남은 일: 추가 기능 슬라이드 넣기, PDF로 내보내기
+  - "발표 전 추가" 슬라이드 추가, 검증 슬라이드 58개로 수정, 발표 약 5분 55초
+  - PDF·PPTX는 덱 화면의 내보내기로 받기
 
-## 추가 중인 기능 (발표 전 반영)
+## 추가한 기능 (12월 3일)
 
 - 카테고리 직접 추가
 - 실시간 타이머, 포모도로
-- 빈 시간 표시, 차트, 월간 보기
+- 빈 시간 표시, 요일별 차트, 월간 보기
 - 캘린더 연동(.ics 내보내기)
+- 화면 전체 글자·버튼 크기 통일
 
 ## 확인할 것
 
 - 결과보고서 "지정 서식" 양식 파일
 - 배포 URL을 평가자에게 공개할지, 로컬 실행 파일로 낼지
+- 추가 기능을 배포 URL에도 반영(재배포)할지
