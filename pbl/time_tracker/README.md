@@ -117,6 +117,5 @@ node pbl/time_tracker/browser_check.cjs
 수업 양식에 맞춘 [5주 운영계획서](report/WEEKLY_PLAN.pdf)와 [결과보고서](report/FINAL_REPORT.pdf)를
 작성했습니다. 같은 폴더의 `.md`가 원문입니다.
 
-다른 PC에서 인터넷 없이 발표하려면 [HTML 발표 ZIP](presentation/DAILY_PRESENTATION.zip)을
-전체 압축 해제한 뒤 `index.html`을 여세요. 12장 슬라이드·예시 시연·PDF 백업·발표 메모가 포함됩니다.
-사용법은 [발표 패키지 안내](presentation/README.md)를 참고하세요.
+발표 자료는 Claude 슬라이드 덱(11장, https://claude.ai/artifact/2vxizRjn6DbeVYsYmeuTyS)이며 PDF·PPTX로
+내보낼 수 있습니다. 발표 원고와 예상 질문은 `presentation/REHEARSAL.md`, `presentation/Q_AND_A.md`에 있습니다.

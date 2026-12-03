@@ -22,10 +22,9 @@
       keep showing, restorable). Synced and backed up like templates; worker.mjs accepts `c_[a-z0-9]{4,24}` ids.
       Use `categoryLabel/allCategoryKeys/activeCategoryKeys/listedCategoryKeys/applyCategoryColor` for anything
       category-related (timer, charts, monthly view, .ics) instead of the built-in constants.
-- [x] Portable presentation: 12 buildless HTML slides, isolated offline demo with explicit mock AI,
-      speaker notes, 12-page PDF and ZIP. Tested from a new Unicode/space extraction path offline.
-      `presentation/build_pack.cjs` builds it; `prepare_site.cjs --presentation` adds `/presentation/`
-      and ZIP downloads to the existing private Worker. Demo keys are separate from app keys.
+- [x] Presentation: the Claude Slides deck (11 slides) replaced the old 12-slide HTML pack, which was deleted
+      (src/dist/ZIP/PDF). `presentation/` keeps only SLIDE_PROMPT.md, REHEARSAL.md and Q_AND_A.md.
+      worker.mjs/build_site.cjs still serve `/presentation/` if such assets are ever embedded.
 - [x] Stability pass: full midnight durations with registration-date ownership, neighboring-day
       overlap badges, separate sum/union/completed time; missed/unknown times do not contribute.
 - [x] Device-only manual/AI/template drafts, update-safe PWA shell and install assets,
