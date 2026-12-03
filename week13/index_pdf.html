@@ -1,0 +1,96 @@
+<!-- Created: 2026-12-03 10:41:40 -->
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDF 문서 요약</title>
+  <meta name="description" content="PDF를 올리면 AI가 한국어로 요약해 주는 웹앱.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app" class="app" data-state="idle">
+    <header class="app-header">
+      <div class="header-text">
+        <h1>PDF 문서 요약</h1>
+        <p class="subtitle">강의자료·논문·보고서를 올리면 AI가 한국어로 요약해 드려요.</p>
+      </div>
+      <button id="settings-open-btn" class="icon-btn" type="button" aria-label="설정 열기">⚙</button>
+    </header>
+
+    <main>
+      <section class="card" aria-label="PDF 업로드">
+        <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-describedby="dropzone-hint dropzone-notice">
+          <span class="dropzone-icon" aria-hidden="true">📄</span>
+          <p id="dropzone-hint" class="dropzone-title">PDF를 끌어다 놓거나 클릭해서 선택하세요 (최대 20MB, 100쪽)</p>
+          <p id="dropzone-notice" class="dropzone-sub">추출한 텍스트는 요약을 위해 OpenRouter로 전송됩니다.</p>
+        </div>
+        <input id="file-input" type="file" accept="application/pdf,.pdf" hidden>
+      </section>
+
+      <section id="progress-panel" class="card progress-panel hidden" aria-label="진행 상황">
+        <p id="progress-file" class="progress-file"></p>
+        <p id="progress-text" class="progress-text" role="status" aria-live="polite"></p>
+        <progress id="progress-bar" class="progress-bar" max="100"></progress>
+      </section>
+
+      <section id="error-panel" class="error-box hidden" role="alert">
+        <p id="error-text" class="error-text"></p>
+        <div class="button-row">
+          <button id="retry-btn" class="primary-btn hidden" type="button">다시 시도</button>
+          <button id="error-reset-btn" class="secondary-btn" type="button">새 파일 요약</button>
+        </div>
+      </section>
+
+      <section id="result-panel" class="card result-panel hidden" aria-label="요약 결과">
+        <p id="truncated-warning" class="warning hidden">문서가 길어 앞부분 약 96,000자만 요약했습니다.</p>
+        <p id="result-meta" class="result-meta"></p>
+
+        <h2 class="result-heading">한 줄 요약</h2>
+        <p id="result-oneline" class="result-oneline"></p>
+
+        <h2 class="result-heading">핵심 요약</h2>
+        <ul id="result-points" class="result-points"></ul>
+
+        <div id="keywords-section">
+          <h2 class="result-heading">주요 키워드</h2>
+          <ul id="result-keywords" class="chips"></ul>
+        </div>
+
+        <div class="button-row">
+          <button id="copy-btn" class="primary-btn" type="button">요약 복사</button>
+          <button id="reset-btn" class="secondary-btn" type="button">새 파일 요약</button>
+        </div>
+        <p id="copy-error" class="copy-error hidden" role="alert">복사에 실패했습니다.</p>
+      </section>
+    </main>
+  </div>
+
+  <div id="settings-overlay" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <h2 id="settings-title">설정</h2>
+        <button id="settings-close-btn" class="icon-btn" type="button" aria-label="닫기">×</button>
+      </div>
+      <label class="field-label" for="api-key-input">OpenRouter API 키</label>
+      <input id="api-key-input" type="password" autocomplete="off" placeholder="sk-or-v1-...">
+      <p id="env-key-note" class="field-hint hidden">.env의 키를 사용 중입니다. 여기에 입력하면 입력한 키가 우선합니다.</p>
+      <p class="field-hint">값은 이 브라우저의 localStorage에만 저장됩니다.</p>
+
+      <label class="field-label" for="model-input">모델 (선택)</label>
+      <input id="model-input" type="text" autocomplete="off">
+
+      <div class="modal-actions">
+        <button id="settings-cancel-btn" class="secondary-btn" type="button">취소</button>
+        <button id="settings-save-btn" class="primary-btn" type="button">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="pdf_extract.js"></script>
+  <script src="ai.js"></script>
+  <script src="config.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
