@@ -13,6 +13,8 @@ Thumbs.db
 
 .env
 pbl/time_tracker/config.js
+week12/config.js
+week13/config.js
 sites/**/.sites-checkout/
 sites/daily-webapp/
 sites/*.tar.gz
