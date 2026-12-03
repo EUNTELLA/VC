@@ -312,3 +312,352 @@ test('AI drafts stay with their date when changing days', () => {
   assert.equal(app.run('els.dayInput.value'), 'Day one');
   assert.equal(app.run("readDrafts().ai['2026-12-02']"), 'Day two');
 });
+
+test('custom categories: add, validate names, rename and delete policy', () => {
+  const app = createApp();
+  const added = JSON.parse(app.run("JSON.stringify(addCustomCategory('  독 서  '))"));
+  assert.match(added.id, /^c_[a-z0-9]{4,24}$/);
+  assert.equal(added.name, '독 서');
+  assert.deepEqual(JSON.parse(app.storage.get('pbl_timetracker_categories')).map(item => item.name), ['독 서']);
+  assert.throws(() => app.run("addCustomCategory('독서')"), /이미 있는/);
+  assert.throws(() => app.run("addCustomCategory('공 부')"), /기본 카테고리/);
+  assert.throws(() => app.run("addCustomCategory('   ')"), /입력하세요/);
+  assert.throws(() => app.run("addCustomCategory('가'.repeat(13))"), /12자/);
+  app.run(`renameCustomCategory('${added.id}', '책읽기')`);
+  assert.equal(app.run(`categoryLabel('${added.id}')`), '책읽기');
+  assert.equal(app.run("categoryLabel('c_missing1')"), '기타');
+  assert.throws(() => app.run(`renameCustomCategory('${added.id}', '운동')`), /기본/);
+  const second = JSON.parse(app.run("JSON.stringify(addCustomCategory('게임'))"));
+  assert.throws(() => app.run(`renameCustomCategory('${second.id}', '책 읽기')`), /이미 있는/);
+  app.run(`saveEntries('2026-12-01', [{id: 'e1', title: 'Book', category: '${added.id}', status: null, startTime: '20:00', endTime: '21:00'}])`);
+  const hidden = JSON.parse(app.run(`JSON.stringify(removeCustomCategory('${added.id}'))`));
+  assert.equal(hidden.removed, false);
+  assert.equal(hidden.usage.entries, 1);
+  assert.equal(JSON.parse(app.storage.get('pbl_timetracker_categories')).find(item => item.id === added.id).archived, true);
+  assert.equal(JSON.parse(app.storage.get('pbl_timetracker_entries_2026-12-01'))[0].category, added.id);
+  assert.equal(app.run(`categoryLabel('${added.id}')`), '책읽기');
+  assert.equal(app.run(`activeCategoryKeys().includes('${added.id}')`), false);
+  assert.equal(app.run(`allCategoryKeys().includes('${added.id}')`), true);
+  assert.throws(() => app.run("addCustomCategory('책읽기')"), /숨긴 카테고리/);
+  app.run(`setCustomCategoryHidden('${added.id}', false)`);
+  assert.equal(app.run(`activeCategoryKeys().includes('${added.id}')`), true);
+  assert.equal(JSON.parse(app.run(`JSON.stringify(removeCustomCategory('${second.id}'))`)).removed, true);
+  assert.equal(JSON.parse(app.storage.get('pbl_timetracker_categories')).length, 1);
+  app.run("saveEntries('2026-12-01', [])");
+  assert.equal(app.run(`removeCustomCategory('${added.id}').removed`), true);
+  assert.equal(app.storage.has('pbl_timetracker_categories'), false);
+});
+
+test('custom category limit is enforced', () => {
+  const app = createApp();
+  for (let index = 0; index < 20; index++) app.run(`addCustomCategory('분류${index}')`);
+  assert.throws(() => app.run("addCustomCategory('초과')"), /최대 20개/);
+});
+
+test('AI prompt lists custom categories and normalization accepts them', () => {
+  const app = createApp();
+  const book = JSON.parse(app.run("JSON.stringify(addCustomCategory('독서'))"));
+  const game = JSON.parse(app.run("JSON.stringify(addCustomCategory('게임'))"));
+  app.run(`setCustomCategoryHidden('${game.id}', true)`);
+  const prompt = app.run("buildSystemPrompt('2026-12-01')");
+  assert.ok(prompt.includes(`${book.id}(독서)`));
+  assert.ok(!prompt.includes(game.id));
+  const entries = JSON.parse(app.run(`JSON.stringify(normalizeEntries([
+    {title: 'a', category: '${book.id}'}, {title: 'b', category: '독 서'}, {title: 'c', category: '공부'},
+    {title: 'd', category: '게임'}, {title: 'e', category: 'c_nothere1'}, {title: 'f', category: 'study'}, {title: 'g'}
+  ]))`));
+  assert.deepEqual(entries.map(entry => entry.category), [book.id, book.id, 'study', 'other', 'other', 'study', 'other']);
+  const template = JSON.parse(app.run(`JSON.stringify(instantiateTemplate({name: 't', entries: [{title: 'h', category: '${game.id}', startTime: null, endTime: null}]}))`));
+  assert.equal(template[0].category, game.id);
+});
+
+test('custom categories work in manual entry, goals, weekly stats and search', () => {
+  const app = createApp();
+  const book = JSON.parse(app.run("JSON.stringify(addCustomCategory('독서'))"));
+  app.run(`commitEntry({title: 'Novel', date: '2026-12-01', category: '${book.id}', startTime: '20:00', endTime: '21:30', status: ''})`);
+  assert.throws(() => app.run("commitEntry({title: 'x', date: '2026-12-01', category: 'c_nothere1', startTime: '', endTime: '', status: ''})"), /분류/);
+  app.run(`saveGoal('${book.id}', 2)`);
+  assert.deepEqual(JSON.parse(app.storage.get('pbl_timetracker_goals_2026-11-29')), { [book.id]: 120 });
+  assert.throws(() => app.run("saveGoal('c_nothere1', 2)"));
+  const stats = JSON.parse(app.run('JSON.stringify(summarizeWeek())'));
+  assert.equal(stats.minutesByCategory[book.id], 90);
+  assert.deepEqual(JSON.parse(app.run(`JSON.stringify(searchEntries({category: '${book.id}'}).map(r => r.entry.title))`)), ['Novel']);
+  app.run(`setCustomCategoryHidden('${book.id}', true)`);
+  assert.equal(app.run(`listedCategoryKeys(key => key === '${book.id}').includes('${book.id}')`), true);
+  assert.equal(app.run(`listedCategoryKeys().includes('${book.id}')`), false);
+  assert.equal(JSON.parse(app.run('JSON.stringify(summarizeWeek())')).minutesByCategory[book.id], 90);
+});
+
+test('backup includes custom categories, rejects bad data and restore merges the list', async () => {
+  const app = createApp();
+  const book = JSON.parse(app.run("JSON.stringify(addCustomCategory('독서'))"));
+  app.run(`commitEntry({title: 'Novel', date: '2026-12-01', category: '${book.id}', startTime: '20:00', endTime: '21:00', status: ''})`);
+  assert.equal(app.run("isBackupKey('pbl_timetracker_categories')"), true);
+  assert.equal(app.run("isBackupKey('pbl_timetracker_settings')"), false);
+  const downloads = [];
+  app.context.Blob = class { constructor(parts) { downloads.push(parts[0]); } };
+  app.context.URL = { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} };
+  app.context.document = { createElement: () => ({ click() {} }) };
+  app.run('showToast = () => {}');
+  app.run('exportBackup()');
+  const backup = JSON.parse(downloads[0]);
+  assert.equal(backup.data['pbl_timetracker_categories'][0].name, '독서');
+  assert.equal(backup.data['pbl_timetracker_entries_2026-12-01'][0].category, book.id);
+  assert.equal(app.run('validateBackup(' + JSON.stringify(backup) + ').length'), 2);
+  assert.throws(() => app.run("validateBackup({version: 1, data: {pbl_timetracker_categories: [{id: 'sleep', name: 'x'}]}})"));
+  assert.throws(() => app.run("validateBackup({version: 1, data: {pbl_timetracker_categories: [{id: 'c_abcd1234', name: ''}]}})"));
+  const local = JSON.parse(app.run("JSON.stringify(addCustomCategory('게임'))"));
+  app.storage.delete('pbl_timetracker_entries_2026-12-01');
+  app.context.confirm = () => true;
+  app.run('els.importFile = {value: "backup.json"}');
+  app.context.file = { size: 100, text: async () => JSON.stringify(backup) };
+  await app.run('importBackup(file)');
+  const restored = JSON.parse(app.storage.get('pbl_timetracker_categories'));
+  assert.deepEqual(restored.map(item => item.name).sort(), ['독서', '게임'].sort());
+  assert.ok(restored.some(item => item.id === local.id));
+  assert.equal(JSON.parse(app.storage.get('pbl_timetracker_entries_2026-12-01'))[0].category, book.id);
+});
+
+const at = (day, hour, minute, second = 0) => new Date(2026, 11, day, hour, minute, second).getTime();
+const timerEntries = (app, date) => JSON.parse(app.storage.get(`pbl_timetracker_entries_${date}`) || '[]');
+
+test('timer: stopwatch stop records a done entry on the start date and clears the timer', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'stopwatch', title: '  보고서  ', category: 'work' }, ${at(1, 9, 0)})`);
+  assert.equal(app.run('readTimer().title'), '보고서');
+  const result = app.run(`stopTimer(${at(1, 10, 25, 30)})`);
+  assert.equal(result.recorded.length, 1);
+  const [entry] = timerEntries(app, '2026-12-01');
+  assert.deepEqual([entry.title, entry.category, entry.startTime, entry.endTime, entry.status], ['보고서', 'work', '09:00', '10:25', 'done']);
+  assert.equal(app.run('entryDurationMinutes(loadEntries("2026-12-01")[0])'), 85);
+  assert.equal(app.storage.has('pbl_timetracker_timer'), false);
+});
+
+test('timer: only one timer runs at a time and inputs are validated', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'stopwatch', title: 'A', category: 'study' }, ${at(1, 9, 0)})`);
+  assert.throws(() => app.run("startTimer({ mode: 'stopwatch', title: 'B', category: 'study' })"), /이미 실행 중/);
+  app.run('cancelTimer()');
+  assert.throws(() => app.run("startTimer({ mode: 'stopwatch', title: 'x', category: 'nope' })"), /분류/);
+  assert.throws(() => app.run(`startTimer({ mode: 'stopwatch', title: '${'가'.repeat(81)}', category: 'study' })`), /80자/);
+  assert.throws(() => app.run("startTimer({ mode: 'pomodoro', title: 'x', category: 'study', focusMin: 0, breakMin: 5 })"), /집중 시간/);
+  assert.throws(() => app.run("startTimer({ mode: 'pomodoro', title: 'x', category: 'study', focusMin: 25, breakMin: 61 })"), /휴식 시간/);
+  assert.throws(() => app.run("startTimer({ mode: 'pomodoro', title: 'x', category: 'study', focusMin: 2.5, breakMin: 5 })"), /집중 시간/);
+  assert.equal(app.storage.has('pbl_timetracker_timer'), false);
+});
+
+test('timer: a session crossing midnight stays on the start date with the full duration', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'stopwatch', title: '야간 공부', category: 'study' }, ${at(1, 23, 40)})`);
+  app.run(`stopTimer(${at(2, 0, 20)})`);
+  assert.equal(timerEntries(app, '2026-12-02').length, 0);
+  const [entry] = timerEntries(app, '2026-12-01');
+  assert.deepEqual([entry.startTime, entry.endTime], ['23:40', '00:20']);
+  assert.equal(app.run('entryDurationMinutes(loadEntries("2026-12-01")[0])'), 40);
+});
+
+test('timer: sessions of 24 hours or more are clamped below a full day', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'stopwatch', title: '켜둔 채', category: 'other' }, ${at(1, 9, 0)})`);
+  app.run(`stopTimer(${at(3, 9, 0)})`);
+  assert.equal(app.run('entryDurationMinutes(loadEntries("2026-12-01")[0])'), 24 * 60 - 1);
+});
+
+test('timer: a running timer survives a fresh app instance and keeps counting from its timestamp', () => {
+  const first = createApp();
+  first.run(`startTimer({ mode: 'stopwatch', title: '독서', category: 'rest' }, ${at(1, 20, 0)})`);
+  const second = createApp([...first.storage]);
+  assert.equal(second.run('readTimer().title'), '독서');
+  assert.equal(second.run(`timerView(readTimer(), ${at(1, 21, 5, 7)}).clock`), '1:05:07');
+  second.run(`stopTimer(${at(1, 21, 30)})`);
+  assert.equal(timerEntries(second, '2026-12-01')[0].startTime, '20:00');
+  assert.equal(second.storage.has('pbl_timetracker_timer'), false);
+});
+
+test('timer: cancel discards, under one minute is not recorded, and a corrupt value is ignored', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'stopwatch', title: 'A', category: 'study' }, ${at(1, 9, 0)})`);
+  assert.equal(app.run('cancelTimer()'), true);
+  assert.equal(app.run('cancelTimer()'), false);
+  assert.deepEqual([...app.storage.keys()], ['pbl_timetracker_timer_prefs']);
+  app.run(`startTimer({ mode: 'stopwatch', title: 'B', category: 'study' }, ${at(1, 9, 0)})`);
+  const quick = app.run(`stopTimer(${at(1, 9, 0, 40)})`);
+  assert.equal(quick.tooShort, true);
+  assert.equal(app.storage.has('pbl_timetracker_entries_2026-12-01'), false);
+  assert.equal(app.run('stopTimer()').none, true);
+  app.storage.set('pbl_timetracker_timer', '{"mode":"pomodoro","title":"x"}');
+  assert.equal(app.run('readTimer()'), null);
+});
+
+test('timer: title and category can change while running and a removed category falls back to other', () => {
+  const app = createApp();
+  const id = app.run("addCustomCategory('독서').id");
+  app.run(`startTimer({ mode: 'stopwatch', title: '', category: 'study' }, ${at(1, 9, 0)})`);
+  assert.equal(app.run('timerDefaultTitle(readTimer())'), '타이머 기록');
+  app.run(`updateTimerMeta({ title: '소설 읽기', category: '${id}' })`);
+  app.run(`updateTimerMeta({ title: '   ', category: 'bogus' })`);
+  assert.deepEqual(Array.from(app.run('[readTimer().title, readTimer().category]')), ['소설 읽기', id]);
+  app.run(`localStorage.removeItem('pbl_timetracker_categories')`);
+  app.run(`stopTimer(${at(1, 9, 30)})`);
+  assert.deepEqual([timerEntries(app, '2026-12-01')[0].title, timerEntries(app, '2026-12-01')[0].category], ['소설 읽기', 'other']);
+});
+
+test('timer: stopping twice (two tabs) cannot create a duplicate entry', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'stopwatch', title: 'A', category: 'study' }, ${at(1, 9, 0)})`);
+  const snapshot = app.storage.get('pbl_timetracker_timer');
+  app.run(`stopTimer(${at(1, 9, 30)})`);
+  app.storage.set('pbl_timetracker_timer', snapshot);
+  app.run(`stopTimer(${at(1, 9, 30)})`);
+  assert.equal(timerEntries(app, '2026-12-01').length, 1);
+});
+
+test('pomodoro: phases progress from timestamps and only focus sessions become entries', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'pomodoro', title: '집중', category: 'study', focusMin: 25, breakMin: 5 }, ${at(1, 9, 0)})`);
+  const view = (h, m, s = 0) => app.run(`timerView(readTimer(), ${at(1, h, m, s)})`);
+  assert.deepEqual([view(9, 0).clock, view(9, 0).label], ['25:00', '집중']);
+  assert.equal(view(9, 10, 30).clock, '14:30');
+  const mid = app.run(`(() => { const s = readTimer(); const r = settleTimer(s, ${at(1, 9, 24, 59)}); return [r.changes, s.phase]; })()`);
+  assert.deepEqual(Array.from(mid), [0, 'focus']);
+  app.run(`(() => { const s = readTimer(); const r = settleTimer(s, ${at(1, 9, 25)}); applyTimerSettle(s, r, s.title); })()`);
+  assert.deepEqual(Array.from(app.run('[readTimer().phase, readTimer().done, readTimer().cycle]')), ['break', 1, 1]);
+  assert.equal(view(9, 27).label, '휴식');
+  assert.equal(timerEntries(app, '2026-12-01').length, 1);
+  app.run(`(() => { const s = readTimer(); const r = settleTimer(s, ${at(1, 9, 30)}); applyTimerSettle(s, r, s.title); })()`);
+  assert.deepEqual(Array.from(app.run('[readTimer().phase, readTimer().cycle]')), ['focus', 2]);
+  assert.equal(timerEntries(app, '2026-12-01').length, 1);
+  const [entry] = timerEntries(app, '2026-12-01');
+  assert.deepEqual([entry.startTime, entry.endTime, entry.status, entry.category], ['09:00', '09:25', 'done', 'study']);
+});
+
+test('pomodoro: a long sleep catches up every missed session without duplicates, then caps', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'pomodoro', title: '집중', category: 'work', focusMin: 25, breakMin: 5 }, ${at(1, 9, 0)})`);
+  const outcome = app.run(`(() => { const s = readTimer(); const r = settleTimer(s, ${at(1, 11, 40)}); applyTimerSettle(s, r, s.title); return [r.records.length, r.changes, s.phase, s.cycle]; })()`);
+  assert.deepEqual(Array.from(outcome), [5, 10, 'focus', 6]);
+  assert.deepEqual(timerEntries(app, '2026-12-01').map(entry => entry.startTime).sort(), ['09:00', '09:30', '10:00', '10:30', '11:00']);
+  app.run(`(() => { const s = readTimer(); const r = settleTimer(s, ${at(1, 11, 40)}); applyTimerSettle(s, r, s.title); })()`);
+  assert.equal(timerEntries(app, '2026-12-01').length, 5);
+  const lapsed = app.run(`(() => { const s = readTimer(); const r = settleTimer(s, ${at(5, 11, 40)}); return [r.lapsed, r.records.length]; })()`);
+  assert.deepEqual(Array.from(lapsed), [true, 8]);
+});
+
+test('pomodoro: pause freezes the phase, resume shifts it, skip ends focus early and recording honours the minimum', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'pomodoro', title: '집중', category: 'study', focusMin: 10, breakMin: 5 }, ${at(1, 9, 0)})`);
+  app.run(`pauseTimer(${at(1, 9, 4)})`);
+  assert.equal(app.run(`timerView(readTimer(), ${at(1, 9, 50)}).clock`), '06:00');
+  assert.equal(app.run(`timerView(readTimer(), ${at(1, 9, 50)}).label`), '집중 · 일시정지');
+  assert.equal(app.run(`(() => { const s = readTimer(); return settleTimer(s, ${at(1, 12, 0)}).changes; })()`), 0);
+  app.run(`resumeTimer(${at(1, 10, 0)})`);
+  assert.equal(app.run(`timerView(readTimer(), ${at(1, 10, 0)}).clock`), '06:00');
+  const skipped = app.run(`skipTimerPhase(${at(1, 10, 3)})`);
+  assert.equal(skipped.recorded.length, 1);
+  assert.deepEqual([skipped.recorded[0].startTime, skipped.recorded[0].endTime], ['09:56', '10:03']);
+  assert.deepEqual(Array.from(app.run('[readTimer().phase, readTimer().done]')), ['break', 1]);
+  const again = app.run(`skipTimerPhase(${at(1, 10, 3, 20)})`);
+  assert.equal(again.recorded.length, 0);
+  assert.deepEqual(Array.from(app.run('[readTimer().phase, readTimer().cycle]')), ['focus', 2]);
+  app.run(`skipTimerPhase(${at(1, 10, 3, 30)})`);
+  const stopped = app.run(`stopTimer(${at(1, 10, 3, 50)})`);
+  assert.equal(stopped.recorded.length, 0);
+  assert.equal(app.storage.has('pbl_timetracker_timer'), false);
+  assert.equal(timerEntries(app, '2026-12-01').length, 1);
+});
+
+test('pomodoro: stopping during focus records the partial session but stopping during a break records nothing new', () => {
+  const app = createApp();
+  app.run(`startTimer({ mode: 'pomodoro', title: '', category: 'study', focusMin: 25, breakMin: 5 }, ${at(1, 14, 0)})`);
+  const stopped = app.run(`stopTimer(${at(1, 14, 12)})`);
+  assert.equal(stopped.recorded[0].title, '집중 시간');
+  assert.equal(app.run('entryDurationMinutes(loadEntries("2026-12-01")[0])'), 12);
+  app.run(`startTimer({ mode: 'pomodoro', title: 'B', category: 'study', focusMin: 10, breakMin: 5 }, ${at(1, 15, 0)})`);
+  const duringBreak = app.run(`stopTimer(${at(1, 15, 12)})`);
+  assert.equal(duringBreak.recorded.length, 1);
+  assert.equal(timerEntries(app, '2026-12-01').length, 2);
+  app.run(`startTimer({ mode: 'pomodoro', title: 'C', category: 'study', focusMin: 10, breakMin: 5 }, ${at(1, 16, 0)})`);
+  const breakOnly = app.run(`(() => { const s = readTimer(); const r = settleTimer(s, ${at(1, 16, 11)}); applyTimerSettle(s, r, 'C'); return stopTimer(${at(1, 16, 12)}).recorded.length; })()`);
+  assert.equal(breakOnly, 0);
+  assert.equal(timerEntries(app, '2026-12-01').length, 3);
+});
+
+test('timer: running state and preferences are not backup or sync records, and recent activities are unique', () => {
+  const app = createApp();
+  assert.equal(app.run("isBackupKey('pbl_timetracker_timer')"), false);
+  assert.equal(app.run("isBackupKey('pbl_timetracker_timer_prefs')"), false);
+  app.run(`saveEntries(todayDateStr(), [
+    { id: 'a', title: '영어', category: 'study', startTime: '09:00', endTime: '10:00', status: null, createdAt: '2026-12-01T00:00:00Z' },
+    { id: 'b', title: '영어', category: 'study', startTime: '11:00', endTime: '12:00', status: null, createdAt: '2026-12-01T01:00:00Z' },
+    { id: 'c', title: '운동', category: 'exercise', startTime: null, endTime: null, status: null, createdAt: '2026-12-01T02:00:00Z' }])`);
+  assert.deepEqual(Array.from(app.run('recentTimerActivities().map(item => item.title)')), ['운동', '영어']);
+  app.run('saveTimerPrefs({ sound: false, focusMin: 50 })');
+  assert.deepEqual(Array.from(app.run('[readTimerPrefs().sound, readTimerPrefs().focusMin, readTimerPrefs().breakMin]')), [false, 50, 5]);
+});
+
+test('gaps: only holes of 30+ minutes between recorded activities, ignoring missed entries and merging overlaps', () => {
+  const app = createApp();
+  app.run(`saveEntries('2026-12-01', [
+    { id: 'a', title: 'A', category: 'study', startTime: '09:00', endTime: '10:00', status: null },
+    { id: 'b', title: 'B', category: 'work', startTime: '09:30', endTime: '11:00', status: 'done' },
+    { id: 'c', title: 'C', category: 'meal', startTime: '11:20', endTime: '12:00', status: null },
+    { id: 'm', title: 'M', category: 'rest', startTime: '12:30', endTime: '13:30', status: 'missed' },
+    { id: 'd', title: 'D', category: 'rest', startTime: '15:00', endTime: '16:00', status: null },
+    { id: 't', title: 'todo', category: 'other', startTime: null, endTime: null, status: null }])`);
+  const gaps = JSON.parse(app.run("JSON.stringify(dayGaps('2026-12-01', loadEntries('2026-12-01')))"));
+  assert.deepEqual(gaps.map(g => [g.startTime, g.endTime, g.minutes]), [['12:00', '15:00', 180]]);
+  assert.equal(app.run("dayGaps('2026-12-01', []).length"), 0);
+});
+
+test('gaps: an activity crossing midnight closes the day without inventing a gap', () => {
+  const app = createApp();
+  const gaps = JSON.parse(app.run(`JSON.stringify(dayGaps('2026-12-01', [
+    { id: 'a', title: 'A', category: 'work', startTime: '20:00', endTime: '21:00', status: null },
+    { id: 'b', title: 'B', category: 'sleep', startTime: '23:00', endTime: '07:00', status: null }]))`));
+  assert.deepEqual(gaps.map(g => [g.startTime, g.endTime]), [['21:00', '23:00']]);
+});
+
+test('week chart and month view sum recorded minutes per day and place the first day on its weekday', () => {
+  const app = createApp();
+  app.run(`saveEntries('2026-12-01', [{ id: 'a', title: 'A', category: 'study', startTime: '09:00', endTime: '11:30', status: null },
+    { id: 'm', title: 'M', category: 'study', startTime: '12:00', endTime: '13:00', status: 'missed' }]);
+    saveEntries('2026-12-03', [{ id: 'b', title: 'B', category: 'c_reading01', startTime: '23:00', endTime: '01:00', status: 'done' }]);
+    saveEntries('2026-11-30', [{ id: 'c', title: 'C', category: 'work', startTime: '10:00', endTime: '10:40', status: null }])`);
+  const week = JSON.parse(app.run("JSON.stringify(weekChartData(currentWeekKeys()))"));
+  assert.deepEqual(week.map(d => d.minutes), [0, 40, 150, 0, 120, 0, 0]);
+  assert.equal(week[0].label, '일');
+  const month = JSON.parse(app.run("JSON.stringify(monthSummary('2026-12'))"));
+  assert.equal(month.days.length, 31);
+  assert.equal(month.leadingBlanks, 2);
+  assert.equal(month.totalMinutes, 270);
+  assert.equal(month.recordedDays, 2);
+  assert.deepEqual([month.days[0].level, month.days[2].level, month.days[3].level], [2, 2, 0]);
+  assert.equal(app.run("shiftMonth('2026-12', 1)"), '2027-01');
+  assert.equal(app.run("shiftMonth('2026-01', -1)"), '2025-12');
+  assert.equal(app.run("monthDates('2028-02').length"), 29);
+});
+
+test('ics export: CRLF, local times with midnight rollover, escaping, folding, and skipping missed or untimed entries', () => {
+  const app = createApp();
+  app.run(`saveCustomCategories([{ id: 'c_reading01', name: '독서' }])`);
+  const result = app.run(`buildIcs([
+    { date: '2026-12-31', entry: { id: 'a', title: '회의; 정리, 메모', category: 'work', startTime: '23:30', endTime: '00:45', status: 'done' } },
+    { date: '2026-12-01', entry: { id: 'b', title: '${'긴 제목 '.repeat(20)}', category: 'c_reading01', startTime: '09:00', endTime: '10:00', status: null } },
+    { date: '2026-12-01', entry: { id: 'm', title: 'missed', category: 'work', startTime: '11:00', endTime: '12:00', status: 'missed' } },
+    { date: '2026-12-01', entry: { id: 'u', title: 'no end', category: 'work', startTime: '13:00', endTime: null, status: null } },
+    { date: '2026-12-01', entry: { id: 't', title: 'todo', category: 'work', startTime: null, endTime: null, status: null } }
+  ], Date.UTC(2026, 11, 3, 1, 2, 3))`);
+  assert.equal(result.count, 2);
+  const text = result.text;
+  assert.ok(text.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\n'));
+  assert.ok(text.endsWith('END:VCALENDAR\r\n'));
+  assert.equal(text.replace(/\r\n/g, '').includes('\n'), false);
+  assert.ok(text.includes('DTSTART:20261231T233000\r\nDTEND:20270101T004500'));
+  assert.ok(text.includes(String.raw`SUMMARY:회의\; 정리\, 메모`));
+  assert.ok(text.includes('CATEGORIES:독서'));
+  assert.ok(text.includes('DTSTAMP:20261203T010203Z'));
+  assert.equal((text.match(/BEGIN:VEVENT/g) || []).length, 2);
+  text.split('\r\n').forEach(line => assert.ok(Buffer.byteLength(line, 'utf8') <= 75, line));
+  const unfolded = text.replace(/\r\n /g, '');
+  assert.ok(unfolded.includes(`SUMMARY:${'긴 제목 '.repeat(20)}`));
+});
