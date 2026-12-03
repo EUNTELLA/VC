@@ -11,6 +11,7 @@ const CATEGORY_LABELS = {
   other: '기타'
 };
 const CATEGORY_KEYS = Object.keys(CATEGORY_LABELS);
+const CATEGORY_ICONS = { sleep: '☾', exercise: '↗', meal: '♧', work: '▣', study: '▤', commute: '⇄', rest: '♧', other: '◇' };
 const STATUSES = ['done', 'missed'];
 const STATUS_SYMBOLS = { done: '○', missed: '✕' };
 const REFLECTION_FIELDS = ['notes'];
@@ -46,9 +47,18 @@ function setAppStatus(message, state = 'saved') {
   els.appStatus.setAttribute('data-state', state);
 }
 
+function readJSON(key, fallback, validate = () => true) {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw === null ? fallback : JSON.parse(raw);
+    return validate(parsed) ? parsed : fallback;
+  } catch (error) {
+    return fallback;
+  }
+}
+
 function readDrafts() {
-  try { const value = JSON.parse(localStorage.getItem(DRAFTS_KEY) || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
-  catch (error) { return {}; }
+  return readJSON(DRAFTS_KEY, {}, (value) => value && typeof value === 'object' && !Array.isArray(value));
 }
 
 function writeDrafts(drafts) {
@@ -98,12 +108,7 @@ function saveTemplateDraft() {
 }
 
 function writeRecord(key, value) {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
-  } catch (error) { setAppStatus('저장 실패 · 저장 공간을 확인하세요.', 'error'); throw error; }
-  setAppStatus('이 기기에 저장됨');
-  if (syncClient) syncClient.track(key);
+  writeRecords([[key, value]]);
 }
 
 function writeRecords(records) {
@@ -130,11 +135,7 @@ function readEnvConfig() {
 }
 
 function todayDateStr() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return keyFromDate(new Date());
 }
 
 function entriesStorageKey(dateStr) {
@@ -146,13 +147,7 @@ function dayMetaStorageKey(dateStr) {
 }
 
 function loadEntries(dateStr) {
-  try {
-    const raw = localStorage.getItem(entriesStorageKey(dateStr));
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (e) {
-    return [];
-  }
+  return readJSON(entriesStorageKey(dateStr), [], Array.isArray);
 }
 
 function saveEntries(dateStr, entries) {
@@ -161,15 +156,10 @@ function saveEntries(dateStr, entries) {
 
 function loadDayMeta(dateStr) {
   const meta = { motto: '', notes: '' };
-  try {
-    const raw = localStorage.getItem(dayMetaStorageKey(dateStr));
-    const parsed = raw ? JSON.parse(raw) : {};
-    Object.keys(meta).forEach((key) => {
-      if (typeof parsed[key] === 'string') meta[key] = parsed[key];
-    });
-  } catch (e) {
-    // fall through with empty meta
-  }
+  const parsed = readJSON(dayMetaStorageKey(dateStr), {});
+  Object.keys(meta).forEach((key) => {
+    if (typeof parsed[key] === 'string') meta[key] = parsed[key];
+  });
   return meta;
 }
 
@@ -178,16 +168,11 @@ function saveDayMeta(dateStr, meta) {
 }
 
 function loadStoredSettings() {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return {
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-      model: typeof parsed.model === 'string' ? parsed.model : ''
-    };
-  } catch (e) {
-    return { apiKey: '', model: '' };
-  }
+  const parsed = readJSON(SETTINGS_KEY, {});
+  return {
+    apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+    model: typeof parsed.model === 'string' ? parsed.model : ''
+  };
 }
 
 // Values typed into the settings modal win; .env (via config.js) fills the gaps.
@@ -287,7 +272,7 @@ function normalizeEntries(raw) {
       if (!item || typeof item.title !== 'string' || !item.title.trim()) return null;
       return {
         id: makeId(),
-        title: item.title.trim(),
+        title: item.title.trim().slice(0, 80),
         category: CATEGORY_KEYS.includes(item.category) ? item.category : 'other',
         status: STATUSES.includes(item.status) ? item.status : null,
         startTime: normalizeTime(item.startTime),
@@ -361,10 +346,6 @@ async function callOpenRouter(apiKey, model, systemPrompt, text) {
 function minutesFromTime(value) {
   const [h, m] = value.split(':').map(Number);
   return h * 60 + m;
-}
-
-function sheetOffset(minutes) {
-  return minutes;
 }
 
 function entrySpan(entry) {
@@ -522,10 +503,7 @@ function validGoals(value) {
 }
 
 function loadGoals() {
-  try {
-    const goals = JSON.parse(localStorage.getItem(goalsStorageKey()) || '{}');
-    return validGoals(goals) ? goals : {};
-  } catch (error) { return {}; }
+  return readJSON(goalsStorageKey(), {}, validGoals);
 }
 
 function summarizeWeek(dates = currentWeekKeys()) {
@@ -790,7 +768,7 @@ function renderTimeline(entries) {
       const icon = document.createElement('span');
       icon.className = 'activity-icon';
       icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = { sleep: '☾', exercise: '↗', meal: '♧', work: '▣', study: '▤', commute: '⇄', rest: '♧', other: '◇' }[entry.category] || '◇';
+      icon.textContent = CATEGORY_ICONS[entry.category] || '◇';
       const body = document.createElement('div');
       const title = document.createElement('span');
       title.className = 'activity-title';
@@ -1039,9 +1017,9 @@ function render() {
 }
 
 function deleteEntry(id) {
-  const removed = loadEntries(selectedDate).find(entry => entry.id === id);
-  const entries = loadEntries(selectedDate).filter((entry) => entry.id !== id);
-  saveEntries(selectedDate, entries);
+  const all = loadEntries(selectedDate);
+  const removed = all.find(entry => entry.id === id);
+  saveEntries(selectedDate, all.filter((entry) => entry.id !== id));
   render();
   if (removed) offerUndo({ date: selectedDate, entries: [removed] }, '기록을 삭제했어요.');
 }
@@ -1086,10 +1064,14 @@ function mergeReflection(reflection, dateStr = selectedDate) {
   return fields.length;
 }
 
+function showMessage(el, message, isError) {
+  el.textContent = message;
+  el.classList.remove('hidden');
+  el.classList.toggle('error', Boolean(isError));
+}
+
 function showStatus(message, isError) {
-  els.statusMessage.textContent = message;
-  els.statusMessage.classList.remove('hidden');
-  els.statusMessage.classList.toggle('error', Boolean(isError));
+  showMessage(els.statusMessage, message, isError);
 }
 
 function hideStatus() {
@@ -1175,14 +1157,8 @@ async function handleSubmit() {
 }
 
 function loadTemplates() {
-  try {
-    const raw = localStorage.getItem(TEMPLATES_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((t) => t && typeof t.name === 'string' && Array.isArray(t.entries));
-  } catch (e) {
-    return [];
-  }
+  const parsed = readJSON(TEMPLATES_KEY, [], Array.isArray);
+  return parsed.filter((t) => t && typeof t.name === 'string' && Array.isArray(t.entries));
 }
 
 function saveTemplates(templates) {
@@ -1290,9 +1266,7 @@ function renderTemplates() {
 }
 
 function showTemplateStatus(message, isError) {
-  els.templateStatus.textContent = message;
-  els.templateStatus.classList.remove('hidden');
-  els.templateStatus.classList.toggle('error', Boolean(isError));
+  showMessage(els.templateStatus, message, isError);
 }
 
 function readTemplateName() {
@@ -1470,14 +1444,16 @@ function commitEntry(input, source = null) {
   if (endTime && !startTime) throw new Error('종료 시각을 넣으려면 시작 시각도 필요해요.');
   if (startTime && startTime === endTime) throw new Error('시작과 종료 시각은 달라야 해요.');
   if (input.status && !STATUSES.includes(input.status)) throw new Error('상태를 확인하세요.');
-  const original = source ? loadEntries(source.date).find(entry => entry.id === source.id) : null;
+  const sourceEntries = source ? loadEntries(source.date) : null;
+  const original = sourceEntries ? sourceEntries.find(entry => entry.id === source.id) : null;
   if (source && !original) throw new Error('삭제된 기록입니다. 새 기록으로 추가하세요.');
   if (source && source.snapshot && JSON.stringify(original) !== source.snapshot) throw new Error('기록이 변경되었어요. 닫고 다시 열어 수정하세요.');
   const entry = { id: original ? original.id : makeId(), title, category: input.category,
     startTime, endTime, status: input.status || null, createdAt: original ? original.createdAt : new Date().toISOString() };
-  const target = loadEntries(input.date).filter(item => item.id !== entry.id).concat(entry);
-  const changes = [[entriesStorageKey(input.date), target]];
-  if (source && source.date !== input.date) changes.push([entriesStorageKey(source.date), loadEntries(source.date).filter(item => item.id !== entry.id)]);
+  const sameDate = Boolean(source) && source.date === input.date;
+  const targetBase = sameDate ? sourceEntries : loadEntries(input.date);
+  const changes = [[entriesStorageKey(input.date), targetBase.filter(item => item.id !== entry.id).concat(entry)]];
+  if (source && !sameDate) changes.push([entriesStorageKey(source.date), sourceEntries.filter(item => item.id !== entry.id)]);
   writeRecords(changes);
   return entry;
 }

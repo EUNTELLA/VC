@@ -22,6 +22,13 @@ Current contents (see each path's own `claude.md` for details):
   `week07/PRD.md` and `week07/prompts.md`)
 - `week08/` — presentation notes (`pre.md`, `presentation.md`), not a
   runnable sub-project
+- `week12/` — AI empathy diary: write about your day, an LLM (OpenRouter,
+  called from the browser) names the emotion and replies with empathy
+- `week13/` — PDF summarizer: drop a PDF, text is extracted in the
+  browser (pdf.js from CDN) and an LLM (OpenRouter, called from the
+  browser) returns a Korean one-line summary, key points and keywords;
+  open `week13/index_pdf.html` directly (see `week13/PRD.md`,
+  `week13/claude.md`)
 - `pbl/time_tracker/` — AI-chat time tracker: paste a whole day's
   activities in natural language, an LLM (called directly from the
   browser via OpenRouter, using a user-supplied key) extracts them into

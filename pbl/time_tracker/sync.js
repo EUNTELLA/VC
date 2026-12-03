@@ -97,12 +97,11 @@
       this.running = true;
       this.emit({ state: 'syncing', message: '기록을 동기화하고 있어요.' });
       try {
-        const user = await this.request('/api/me');
+        const [user, remote] = await Promise.all([this.request('/api/me'), this.request('/api/sync')]);
         this.user = user;
         if (this.state.owner && this.state.owner !== user.userId) throw new Error('이 기기에 다른 계정의 기록이 있습니다. 먼저 파일로 백업한 뒤 별도 브라우저 프로필로 접속하세요.');
         this.state.owner = user.userId;
         this.persist();
-        const remote = await this.request('/api/sync');
         this.pull(remote.records);
         const keys = [...this.pending].filter(key => !this.conflicts.has(key));
         for (let index = 0; index < keys.length; index += 50) {
