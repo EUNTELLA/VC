@@ -40,7 +40,7 @@ async function run() {
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium', '/usr/bin/google-chrome']
     .find(candidate => candidate && fs.existsSync(candidate));
   if (!executable) throw new Error('Set DAILY_BROWSER to a Chromium browser executable.');
-  const root = path.resolve(__dirname, '../../sites/.daily-preview'); fs.mkdirSync(root, { recursive: true });
+  const root = path.resolve(__dirname, '../../../sites/.daily-preview'); fs.mkdirSync(root, { recursive: true });
   const artifacts = fs.mkdtempSync(path.join(root, 'stability-'));
   const profile = path.join(artifacts, 'profile');
   const preview = await startPreview();
@@ -270,7 +270,7 @@ async function run() {
     await a.evaluate('localStorage.setItem(dayMetaStorageKey(todayDateStr()), JSON.stringify({motto:"normal mode sentinel",notes:""}))');
     await a.send('Page.navigate', { url: `${preview.origin}/?demo=1&view=stats` });
     await until(a, 'typeof DEMO_MODE !== "undefined" && DEMO_MODE && els.appRoot.dataset.view === "stats"');
-    assert.equal(await a.evaluate('syncClient === null && !ENV_CONFIG.apiKey && !ENV_CONFIG.cloudSync'), true);
+    assert.equal(await a.evaluate('syncClient === null && !loadSettings().apiKey && !CLOUD_SYNC_ENABLED'), true);
     assert.equal(await a.evaluate('els.demoBanner.classList.contains("hidden")'), false);
     assert.equal(await a.evaluate('summarizeWeek().recordedDays === 7 && loadGoals().study > 0'), true);
     assert.equal(await a.evaluate('(() => { const stats = summarizeWeek(); return stats.totalMinutes > stats.uniqueMinutes && stats.uniqueMinutes > stats.completedMinutes; })()'), true);

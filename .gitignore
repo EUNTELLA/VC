@@ -13,6 +13,12 @@ Thumbs.db
 
 .env
 pbl/time_tracker/config.js
+pbl/time_tracker/frontend/config.js
+/pbl/submission/
+/pbl/submit.md
+/pbl/time_tracker/report/
+/pbl/time_tracker/presentation/
+/pbl/time_tracker/evidence/
 week12/config.js
 week13/config.js
 sites/**/.sites-checkout/

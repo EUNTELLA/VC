@@ -33,7 +33,7 @@ const GAP_MIN_MINUTES = 30;
 
 const DEMO_MODE = Boolean(window.location?.search && new URLSearchParams(window.location.search).get('demo') === '1');
 const appStorage = DEMO_MODE ? createDemoStorage() : localStorage;
-const ENV_CONFIG = readEnvConfig();
+const CLOUD_SYNC_ENABLED = !DEMO_MODE && window.APP_CONFIG?.cloudSync === true;
 const TODAY_KEY = todayDateStr();
 let selectedDate = TODAY_KEY;
 
@@ -151,8 +151,6 @@ function writeRecords(records) {
   if (syncClient) records.forEach(([key]) => syncClient.track(key));
 }
 
-// config.js is generated from .env by build_config.ps1 (run by Open_App.bat);
-// it's absent when index.html is opened directly, which is fine.
 function createDemoStorage() {
   const records = new Map();
   return {
@@ -161,16 +159,6 @@ function createDemoStorage() {
     getItem: key => records.get(key) ?? null,
     setItem: (key, value) => records.set(key, String(value)),
     removeItem: key => records.delete(key)
-  };
-}
-
-function readEnvConfig() {
-  if (DEMO_MODE) return { cloudSync: false, apiKey: '', model: '' };
-  const cfg = window.APP_CONFIG || {};
-  return {
-    cloudSync: cfg.cloudSync === true,
-    apiKey: typeof cfg.apiKey === 'string' ? cfg.apiKey.trim() : '',
-    model: typeof cfg.model === 'string' ? cfg.model.trim() : ''
   };
 }
 
@@ -215,12 +203,11 @@ function loadStoredSettings() {
   };
 }
 
-// Values typed into the settings modal win; .env (via config.js) fills the gaps.
 function loadSettings() {
   const stored = loadStoredSettings();
   return {
-    apiKey: stored.apiKey || ENV_CONFIG.apiKey,
-    model: stored.model || ENV_CONFIG.model || DEFAULT_MODEL
+    apiKey: stored.apiKey,
+    model: stored.model || DEFAULT_MODEL
   };
 }
 
@@ -1735,7 +1722,7 @@ function updateAiConnection() {
   if (els.chatAiAccess) {
     const personal = Boolean(loadSettings().apiKey);
     const available = siteAiAvailable();
-    const needsSignIn = ENV_CONFIG.cloudSync && !syncClient?.user;
+    const needsSignIn = CLOUD_SYNC_ENABLED && !syncClient?.user;
     renderAccountActions();
     if (DEMO_MODE) els.chatAiAccess.textContent = '샘플 데이터 모드에서는 일정·노트·통계를 체험할 수 있어요.';
     else if (personal) els.chatAiAccess.textContent = '개인 OpenRouter 키 사용 중';
@@ -1749,7 +1736,7 @@ function updateAiConnection() {
 function renderAccountActions() {
   const user = syncClient?.user;
   const signedInWithGoogle = user?.authProvider === 'google';
-  const canSignIn = ENV_CONFIG.cloudSync && !user;
+  const canSignIn = CLOUD_SYNC_ENABLED && !user;
   const canLink = googleSignInAvailable && user && !signedInWithGoogle && syncClient.state.owner === user.userId;
   els.accountAccess.classList.toggle('hidden', !canLink && !signedInWithGoogle);
   els.menuGoogleSignIn.classList.toggle('hidden', !canSignIn || !googleSignInAvailable);
@@ -1765,7 +1752,7 @@ function renderAccountActions() {
 }
 
 async function loadGoogleSignIn() {
-  if (!ENV_CONFIG.cloudSync || !/^https?:$/.test(window.location?.protocol)) return;
+  if (!CLOUD_SYNC_ENABLED || !/^https?:$/.test(window.location?.protocol)) return;
   try {
     const response = await fetch('/api/auth/options', { cache: 'no-store' });
     if (!response.ok) return;
@@ -1848,7 +1835,6 @@ function openSettingsModal() {
   const stored = loadStoredSettings();
   const settings = loadSettings();
   els.apiKeyInput.value = stored.apiKey;
-  els.apiKeyInput.placeholder = ENV_CONFIG.apiKey ? '.env의 키 사용 중 (입력하면 이 값이 우선)' : 'sk-or-v1-...';
 
   if (KNOWN_MODELS.includes(settings.model)) {
     els.modelSelect.value = settings.model;
@@ -2061,7 +2047,7 @@ function toggleRecordActions() {
 }
 
 function initializeSync() {
-  const hosted = ENV_CONFIG.cloudSync && window.location && /^https?:$/.test(window.location.protocol);
+  const hosted = CLOUD_SYNC_ENABLED && /^https?:$/.test(window.location?.protocol);
   if (!hosted || !window.DailySync) {
     els.syncStatus.textContent = DEMO_MODE ? '샘플 기록은 이 화면에서만 사용돼요.' : '로컬 실행 중 · 온라인 웹앱에서 기기 간 동기화를 사용할 수 있어요.';
     els.syncNowBtn.disabled = true;

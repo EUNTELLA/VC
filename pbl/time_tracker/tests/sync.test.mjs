@@ -4,16 +4,16 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createWorker } from '../worker.mjs';
+import { createWorker, validRecord } from '../backend/worker.mjs';
 const require = createRequire(import.meta.url);
-const DailySync = require('../sync.js');
+const DailySync = require('../frontend/sync.js');
 const KEY = 'pbl_timetracker_day_2026-12-02';
 const value = notes => ({ motto: '', notes });
 
 function database() {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../0000_daily_records.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('../0002_google_auth.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../backend/migrations/0000_daily_records.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../backend/migrations/0002_google_auth.sql', import.meta.url), 'utf8'));
   const prepare = sql => {
     const statement = db.prepare(sql);
     return { bind: (...args) => ({ all: async () => ({ results: statement.all(...args) }), first: async () => statement.get(...args) || null }) };
@@ -279,7 +279,6 @@ test('custom categories sync across devices and the server validates custom cate
   await b.client.sync();
   assert.equal(JSON.parse(b.store.getItem(CATEGORIES))[0].name, '독서');
   assert.equal(JSON.parse(b.store.getItem(ENTRIES))[0].category, 'c_read1234');
-  const { validRecord } = await import('../worker.mjs');
   assert.equal(validRecord(ENTRIES, [{ id: '1', title: 'x', category: 'Bad Id', status: null, startTime: null, endTime: null }]), false);
   assert.equal(validRecord(CATEGORIES, [{ id: 'c_dup00001', name: 'a' }, { id: 'c_dup00001', name: 'b' }]), false);
   assert.equal(validRecord(CATEGORIES, [{ id: 'sleep', name: 'a' }]), false);

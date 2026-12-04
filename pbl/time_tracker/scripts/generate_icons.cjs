@@ -34,5 +34,5 @@ for (const size of [180, 192, 512]) {
   }
   const header=Buffer.alloc(13);header.writeUInt32BE(size);header.writeUInt32BE(size,4);header[8]=8;header[9]=6;
   const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',zlib.deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
-  fs.writeFileSync(path.join(__dirname,`icon-${size}.png`),png);
+  fs.writeFileSync(path.join(__dirname, '..', 'frontend', `icon-${size}.png`), png);
 }

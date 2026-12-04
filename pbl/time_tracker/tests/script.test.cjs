@@ -4,11 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
+const frontend = path.join(__dirname, '..', 'frontend');
 
 function createApp(initial = []) {
   const storage = new Map(initial);
   const context = vm.createContext({
-    window: { APP_CONFIG: { apiKey: 'test-key' } },
+    window: {},
     localStorage: {
       get length() { return storage.size; },
       key: (index) => [...storage.keys()][index] ?? null,
@@ -19,7 +20,7 @@ function createApp(initial = []) {
     setTimeout: () => 1,
     clearTimeout: () => {}
   });
-  const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+  const source = fs.readFileSync(path.join(frontend, 'script.js'), 'utf8');
   vm.runInContext(source.replace(/init\(\);\s*$/, ''), context);
   vm.runInContext(`
     const fakeElement = () => {
@@ -44,6 +45,7 @@ function createApp(initial = []) {
 
 test('AI results stay on the submitted date after navigation', async () => {
   const app = createApp();
+  app.run("saveSettings({ apiKey: 'test-key' })");
   let resolve;
   app.context.pending = new Promise((done) => { resolve = done; });
   app.run('callOpenRouter = () => pending');
@@ -60,6 +62,7 @@ test('AI results stay on the submitted date after navigation', async () => {
 
 test('typing during a pending request cannot enable duplicate submission', async () => {
   const app = createApp();
+  app.run("saveSettings({ apiKey: 'test-key' })");
   let resolve;
   app.context.pending = new Promise((done) => { resolve = done; });
   app.run('callOpenRouter = () => pending');
@@ -90,9 +93,11 @@ test('site AI sends no client key and a configured personal key still takes prio
 
 test('failed requests preserve the draft and stored records', async () => {
   const app = createApp();
+  app.run("saveSettings({ apiKey: 'test-key' })");
+  const before = [...app.storage];
   app.run("callOpenRouter = async () => { throw new Error('Test failure'); }");
   await app.run('handleSubmit()');
-  assert.equal(app.storage.size, 0);
+  assert.deepEqual([...app.storage], before);
   assert.equal(app.run('els.dayInput.value'), 'original input');
   assert.equal(app.run('aiTurns[0].error'), 'Test failure');
   assert.equal(app.run('isSubmitting'), false);
@@ -140,7 +145,7 @@ test('backup restore rolls back earlier writes if storage fills up', async () =>
 });
 
 test('page initializes with its real HTML element IDs', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(frontend, 'index.html'), 'utf8');
   const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]));
   const makeElement = () => ({
     value: '', style: {}, classList: { add() {}, remove() {}, toggle() {} },
@@ -155,7 +160,7 @@ test('page initializes with its real HTML element IDs', () => {
     },
     setInterval() {}
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(frontend, 'script.js'), 'utf8'), context);
   assert.match(elements.get('date-text').textContent, /\d{4}/);
   assert.equal(elements.get('submit-btn').disabled, true);
 });

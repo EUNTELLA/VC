@@ -40,7 +40,7 @@ python app.py                      # web_version (http://127.0.0.1:5000)
 
 하루 일과를 자연어로 적으면 AI(OpenRouter)가 시간대별로 정리해 다이어리
 기록지에 채워주는 웹앱입니다. 직접 기록·수정, 검색, 주간 통계·목표, 기기 간
-동기화를 지원합니다. 온라인 웹앱 또는 `Open_App.bat` 로컬 모드로 실행합니다.
+동기화를 지원합니다. 온라인 웹앱이나 `pbl/time_tracker/frontend/index.html`을 열어 실행합니다.
 
 자세한 내용과 실행 방법은 [`pbl/time_tracker/README.md`](pbl/time_tracker/README.md)를
 참고하세요.

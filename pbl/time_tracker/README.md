@@ -101,26 +101,22 @@ AI 채팅에는 보낸 이야기와 저장 결과가 날짜별로 표시됩니�
 
 ## 로컬 실행
 
-`Open_App.bat` 더블클릭 또는 `index.html`을 직접 엽니다. 루트 또는 이 폴더의 `.env`에
-`OPENROUTER_API_KEY`와 선택적으로 `OPENROUTER_MODEL`을 넣으면 실행기가 설정을 적용합니다.
-이 폴더 값이 루트보다 우선하고, 앱에서 저장한 설정이 최종 우선합니다. `.env.example`이 예시입니다.
-로컬 모드는 서버 없이 동작하고 기록은 해당 브라우저에만 저장합니다.
+`frontend/index.html`을 브라우저에서 직접 엽니다. 기록은 해당 브라우저에 저장합니다.
+로컬에서 AI를 사용하려면 **AI 설정**에 개인 OpenRouter 키를 입력합니다. 직접 기록과 샘플 시연에는 키가 필요 없습니다.
 
 ## 폴더 안내
 
-- `report/`: PRD·개발 프롬프트·구현 검증표·제출 보고서와 PDF
-- `presentation/`: 발표 원고·예상 질문·슬라이드 제작 프롬프트
-- `evidence/`: 브라우저 검증 결과와 화면 증거
+- `frontend/`: HTML·CSS·브라우저 로직·동기화 클라이언트·PWA 자산
+- `backend/`: Worker API·Google 인증·D1 마이그레이션
+- `scripts/`: 아이콘 생성·배포 빌드
 - `tests/`: 앱 로직·동기화·PWA 자동 테스트
-
-전체 제출 안내는 [PBL 안내](../README.md)와 [제출 현황](../submit.md)을 참고하세요.
 
 ## 개발·검증
 
 ```powershell
 node --test pbl/time_tracker/tests/script.test.cjs pbl/time_tracker/tests/sync.test.mjs pbl/time_tracker/tests/pwa.test.cjs
-node pbl/time_tracker/prepare_site.cjs
-node pbl/time_tracker/browser_check.cjs
+node pbl/time_tracker/scripts/prepare_site.cjs
+node pbl/time_tracker/tests/browser_check.cjs
 ```
 
 첫 명령은 저장소 루트에서 실행하며 Node의 내장 SQLite를 사용합니다. API를 유료 호출하지 않습니다.
@@ -130,23 +126,14 @@ node pbl/time_tracker/browser_check.cjs
 브라우저 검증은 로컬 가상 계정과 메모리 DB를 사용하며 실제 계정·유료 AI는 호출하지 않습니다.
 `sites/daily-webapp`은 별도 Sites Git 저장소이며 부모 저장소에서는 제외합니다.
 온라인 서버는 Cloudflare Worker + D1이며 `daily_records` 테이블의 복합 키로 로그인 계정과 기록 키를 분리합니다.
-마이그레이션은 `0000_daily_records.sql`, 배포 설정의 D1 바인딩은 `DB`입니다.
+마이그레이션은 `backend/migrations/`에 있으며, 배포 설정의 D1 바인딩은 `DB`입니다.
 
 | 파일 | 역할 |
 |---|---|
-| `index.html`, `style.css`, `script.js` | 화면·직접 편집·검색·통계·백업 |
-| `sync.js` | 오프라인 대기·버전 검사·충돌 해결 |
-| `pwa.js`, `sw.js`, `manifest.webmanifest`, `icon-*` | 설치·오프라인 화면 캐시·안전한 업데이트 |
-| `worker.mjs`, `0000_daily_records.sql` | 계정별 동기화 API·DB 스키마 |
-| `prepare_site.cjs`, `build_site.cjs` | 배포 소스 준비·서버 자산 빌드 |
+| `frontend/index.html`, `frontend/style.css`, `frontend/script.js` | 화면·직접 편집·검색·통계·백업 |
+| `frontend/sync.js` | 오프라인 대기·버전 검사·충돌 해결 |
+| `frontend/pwa.js`, `frontend/sw.js`, `frontend/manifest.webmanifest`, `frontend/icon-*` | 설치·오프라인 화면 캐시·안전한 업데이트 |
+| `backend/worker.mjs`, `backend/migrations/` | 계정별 동기화 API·DB 스키마 |
+| `scripts/prepare_site.cjs`, `scripts/build_site.cjs` | 배포 소스 준비·서버 자산 빌드 |
 | `tests/script.test.cjs`, `tests/sync.test.mjs` | 앱 로직·서버·동기화 검증 |
-| `tests/pwa.test.cjs`, `browser_check.cjs`, `preview_server.cjs` | 캐시 정책·브라우저 회귀 검증 |
-| `Open_App.bat`, `build_config.ps1` | 로컬 실행·환경 설정 생성 |
-
-요구사항 연결표·구조도·검증 결과·시연 순서는 [SUBMISSION.md](report/SUBMISSION.md)를 참고하세요.
-
-수업 양식에 맞춘 [5주 운영계획서](report/WEEKLY_PLAN.pdf)와 [결과보고서](report/FINAL_REPORT.pdf)를
-작성했습니다. 같은 폴더의 `.md`가 원문입니다.
-
-발표 자료는 Claude 슬라이드 덱(11장, https://claude.ai/artifact/2vxizRjn6DbeVYsYmeuTyS)이며 PDF·PPTX로
-내보낼 수 있습니다. 발표 원고와 예상 질문은 `presentation/REHEARSAL.md`, `presentation/Q_AND_A.md`에 있습니다.
+| `tests/pwa.test.cjs`, `tests/browser_check.cjs`, `tests/preview_server.cjs` | 캐시 정책·브라우저 회귀 검증 |

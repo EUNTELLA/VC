@@ -5,11 +5,11 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
 async function startPreview() {
-  const bundle = path.resolve(__dirname, '../../sites/daily-webapp/dist/server/index.js');
-  if (!fs.existsSync(bundle)) throw new Error('Run prepare_site.cjs before the browser check.');
+  const bundle = path.resolve(__dirname, '../../../sites/daily-webapp/dist/server/index.js');
+  if (!fs.existsSync(bundle)) throw new Error('Run scripts/prepare_site.cjs before the browser check.');
   const { default: worker } = await import(`data:text/javascript;base64,${fs.readFileSync(bundle).toString('base64')}`);
   const db = new DatabaseSync(':memory:');
-  db.exec(fs.readFileSync(path.join(__dirname, '0000_daily_records.sql'), 'utf8'));
+  db.exec(fs.readFileSync(path.join(__dirname, '..', 'backend', 'migrations', '0000_daily_records.sql'), 'utf8'));
   const prepare = sql => { const statement = db.prepare(sql); return { bind: (...values) => ({
     all: async () => ({ results: statement.all(...values) }), first: async () => statement.get(...values) || null
   }) }; };
