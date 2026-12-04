@@ -315,6 +315,16 @@ input::placeholder, textarea::placeholder { color: #78766d; opacity: 1; }
 .record-actions button:hover { background: #edf0e3; }
 .editor-times { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 12px; }
 .editor-times label { font-size: 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.travel-fields { padding: 12px; border: 1px solid #d5ded3; border-radius: var(--radius-sm); background: #f6f8f2; }
+.travel-fields summary { cursor: pointer; color: #263d31; font-weight: 700; padding: 5px 0; }
+.travel-fields .field-label { display: block; margin: 9px 0 5px; }
+.travel-fields .stats-hint { margin: 9px 0 0; }
+.travel-card { display: grid; gap: 5px; width: 100%; padding: var(--pad-item); text-align: left; border: 1px solid #c7d7ca; border-radius: var(--radius-md); background: #e8f0e5; color: #23392c; overflow-wrap: anywhere; }
+.travel-card:focus-visible { outline: 2px solid #325946; outline-offset: 2px; }
+.travel-card strong, .travel-status { font-size: var(--fs-base); }
+.travel-status { font-weight: 700; }
+.travel-label, .travel-times { font-size: var(--fs-sm); color: #405746; }
+.travel-slot { background: #f1f6ed; }
 .form-error { color: #9c3728; font-size: 13px; margin: 0; }
 .activity-edit { font-size: 12px; border: 0; border-radius: 10px; padding: 8px; background: transparent; color: #375442; min-height: 32px; }
 .activity-footer .activity-edit { margin-left: auto; }

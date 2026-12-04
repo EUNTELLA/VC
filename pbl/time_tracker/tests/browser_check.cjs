@@ -63,7 +63,7 @@ async function run() {
       await send('Network.enable');
       const evaluate = async expression => {
         const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-        if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+        if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
         return result.result.value;
       };
       await send('Page.navigate', { url: preview.origin });
@@ -287,8 +287,28 @@ async function run() {
     assert.equal(await a.evaluate('loadEntries(todayDateStr()).some(entry => entry.title === "샘플 기록 수정")'), false);
     const demoShot = await a.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(artifacts, 'demo-data.png'), Buffer.from(demoShot.data, 'base64'));
+    await a.evaluate(`window.travelTestClock = new Date(2026, 11, 1, 14).getTime();
+      Date.now = () => window.travelTestClock;
+      selectDate('2026-12-01'); openEntryEditor();
+      els.entryTravelDetails.querySelector('summary').click();`);
+    await input(a, 'entry-title-input', '교수님 상담');
+    await input(a, 'entry-start-input', '15:00');
+    await input(a, 'entry-place-input', '학교');
+    await input(a, 'entry-prepare-input', '15');
+    await input(a, 'entry-travel-input', '30');
+    assert.equal(await a.evaluate('els.entryTravelPreview.textContent'), '준비 14:15 · 출발 14:30 · 약속 15:00');
+    await a.evaluate('els.entryForm.requestSubmit()');
+    assert.match(await a.evaluate('document.querySelector(".travel-slot").textContent'), /14:15–15:00.*교수님 상담/);
+    await a.evaluate('els.navHome.click()');
+    assert.equal(await a.evaluate('els.homeTravelStatus.textContent'), '준비까지 15분');
+    await a.evaluate('window.travelTestClock += 35 * 60000; document.dispatchEvent(new Event("visibilitychange"));');
+    assert.equal(await a.evaluate('els.homeTravelStatus.textContent'), '지금 출발하면 15:05 도착 · 5분 늦어요');
+    await a.evaluate('els.homeTravel.click(); document.querySelector(".travel-slot").click()');
+    assert.equal(await a.evaluate('els.entryPlaceInput.value'), '학교');
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
+    assert.equal(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
     const report = { passed: true, browser: version.Browser, identity: 'synthetic local account', physicalDevicesTested: false,
-      scenarios: ['isolated sample data and reset on reload', 'weekly stacked chart and calendar preview navigation', 'compact menu, backup disclosure and Google account actions', 'AI chat date isolation, result link and draft preservation', 'timer selected date and reload', 'six pomodoro presets and custom duration', 'circular countdown, pause and break at mobile width', 'compact home category cards', 'draft after reload', 'midnight full duration', 'two device sync', 'offline reload and edit', 'simultaneous conflict choice and recovery', 'delete undo', 'update preserves draft', 'search', 'manifest and API cache exclusion', '120 long-title records with pagination at 320/360/430/768/1280px'], artifacts };
+      scenarios: ['isolated sample data and reset on reload', 'weekly stacked chart and calendar preview navigation', 'compact menu, backup disclosure and Google account actions', 'AI chat date isolation, result link and draft preservation', 'timer selected date and reload', 'six pomodoro presets and custom duration', 'circular countdown, pause and break at mobile width', 'compact home category cards', 'draft after reload', 'midnight full duration', 'two device sync', 'offline reload and edit', 'simultaneous conflict choice and recovery', 'delete undo', 'update preserves draft', 'search', 'manifest and API cache exclusion', '120 long-title records with pagination at 320/360/430/768/1280px', 'travel plan form, timeline, current time, and mobile layout'], artifacts };
     fs.writeFileSync(path.join(artifacts, 'report.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report));
   } finally {

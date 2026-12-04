@@ -285,3 +285,18 @@ test('custom categories sync across devices and the server validates custom cate
   assert.equal(validRecord(CATEGORIES, [{ id: 'c_ok000001', name: '' }]), false);
   assert.equal(validRecord('pbl_timetracker_settings', { apiKey: 'k' }), false);
 });
+
+test('appointment travel plans sync with their record and require a start time', async () => {
+  const app = setup();
+  const a = app.makeClient();
+  const b = app.makeClient();
+  const key = 'pbl_timetracker_entries_2026-12-02';
+  const travelPlan = { place: 'Station', prepareMinutes: 15, travelMinutes: 30 };
+  const entry = { id: 'train', title: 'Train', category: 'commute', status: null, startTime: '09:00', endTime: '10:00', travelPlan };
+  assert.equal(validRecord(key, [{ ...entry, startTime: null }]), false);
+  assert.equal(validRecord(key, [{ ...entry, travelPlan: { ...travelPlan, travelMinutes: 1.5 } }]), false);
+  a.store.setItem(key, JSON.stringify([entry]));
+  await a.client.sync();
+  await b.client.sync();
+  assert.deepEqual(JSON.parse(b.store.getItem(key)), [entry]);
+});

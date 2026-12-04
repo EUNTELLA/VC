@@ -33,7 +33,8 @@ function createApp(initial = []) {
     };
     ['dayInput', 'submitBtn', 'statusMessage', 'toast', 'aiFab', 'dateText',
      'entryEditorTitle', 'entryTitleInput', 'entryDateInput', 'entryCategoryInput', 'entryStartInput', 'entryEndInput',
-     'entryStatusInput', 'entryError', 'entryDraftStatus', 'entryOverlay', 'recordActions'].forEach(key => els[key] = fakeElement());
+     'entryStatusInput', 'entryError', 'entryDraftStatus', 'entryOverlay', 'recordActions',
+     'entryPlaceInput', 'entryPrepareInput', 'entryTravelInput', 'entryTravelDetails', 'entryTravelPreview'].forEach(key => els[key] = fakeElement());
     render = () => {};
     renderDayMeta = () => {};
     renderTemplates = () => {};
@@ -42,6 +43,44 @@ function createApp(initial = []) {
   `, context);
   return { context, storage, run: (code) => vm.runInContext(code, context) };
 }
+
+test('travel plan counts down against the current local clock', () => {
+  const app = createApp();
+  app.run(`const plan = { place: 'Campus', prepareMinutes: 15, travelMinutes: 30 };
+    const timing = travelTiming('2026-12-01', { startTime: '15:00', travelPlan: plan });
+    const at = (h, m) => new Date(2026, 11, 1, h, m).getTime();`);
+  assert.equal(app.run("travelTimesText('2026-12-01', timing, plan)"), '준비 14:15 · 출발 14:30 · 약속 15:00');
+  assert.equal(app.run('travelStatus(timing, plan, at(14, 0))'), '준비까지 15분');
+  assert.equal(app.run('travelStatus(timing, plan, at(14, 20))'), '준비할 시간 · 출발까지 10분');
+  assert.equal(app.run('travelStatus(timing, plan, at(14, 30))'), '지금 출발할 시간이에요.');
+  assert.equal(app.run('travelStatus(timing, plan, at(14, 35))'), '지금 출발하면 15:05 도착 · 5분 늦어요');
+});
+
+test('a midnight travel plan reserves the prior day without increasing recorded time', () => {
+  const app = createApp();
+  app.run(`commitEntry({ title: 'Early train', date: '2026-12-02', category: 'commute',
+    startTime: '00:15', endTime: '00:45', place: 'Station', prepareMinutes: '15', travelMinutes: '30' });`);
+  const earlier = app.run("dayTravelWindows('2026-12-01', [])[0]");
+  assert.equal(earlier.start, 23 * 60 + 30);
+  assert.equal(earlier.end, 24 * 60);
+  assert.equal(app.run("summarizeDay(loadEntries('2026-12-02')).totalMinutes"), 30);
+  assert.equal(app.run("nextTravelPlan(new Date(2026, 11, 1, 23).getTime()).entry.title"), 'Early train');
+  assert.equal(app.run("nextTravelPlan(new Date(2026, 11, 2, 1).getTime())"), null);
+});
+
+test('travel settings survive a saved draft and follow the edited appointment date', () => {
+  const app = createApp();
+  app.run(`openEntryEditor();
+    els.entryTitleInput.value = 'Workshop'; els.entryStartInput.value = '13:00';
+    els.entryPlaceInput.value = 'Library'; els.entryPrepareInput.value = '10'; els.entryTravelInput.value = '20';
+    manualDraftDirty = true; closeEntryEditor(); openEntryEditor();`);
+  assert.equal(app.run('els.entryTravelInput.value'), '20');
+  assert.equal(app.run('els.entryTravelPreview.textContent'), '준비 12:30 · 출발 12:40 · 약속 13:00');
+  app.run("const saved = commitEntry(manualValues()); commitEntry({ ...manualValues(), date: '2026-12-02' }, {id: saved.id, date: '2026-12-01'});");
+  assert.equal(app.run("dayTravelWindows('2026-12-01', []).length"), 0);
+  assert.equal(app.run("loadEntries('2026-12-02')[0].travelPlan.place"), 'Library');
+  assert.throws(() => app.run("commitEntry({ ...manualValues(), startTime: '' })"), /약속 시작 시각/);
+});
 
 test('AI results stay on the submitted date after navigation', async () => {
   const app = createApp();

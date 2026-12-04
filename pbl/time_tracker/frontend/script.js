@@ -28,6 +28,7 @@ const DEFAULT_MODEL = 'openai/gpt-4o-mini';
 const KNOWN_MODELS = ['openai/gpt-4o-mini', 'anthropic/claude-haiku-4.5', 'google/gemini-2.5-flash'];
 const VALID_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DAY_MINUTES = 24 * 60;
+const TRAVEL_MINUTE_LIMIT = 720;
 const TOAST_MS = 3000;
 const GAP_MIN_MINUTES = 30;
 
@@ -98,7 +99,8 @@ function writeDrafts(drafts) {
 
 function manualValues() {
   return { title: els.entryTitleInput.value, date: els.entryDateInput.value, category: els.entryCategoryInput.value,
-    startTime: els.entryStartInput.value, endTime: els.entryEndInput.value, status: els.entryStatusInput.value };
+    startTime: els.entryStartInput.value, endTime: els.entryEndInput.value, status: els.entryStatusInput.value,
+    place: els.entryPlaceInput.value, prepareMinutes: els.entryPrepareInput.value, travelMinutes: els.entryTravelInput.value };
 }
 
 function saveManualDraft() {
@@ -525,6 +527,95 @@ function minutesFromTime(value) {
   return h * 60 + m;
 }
 
+function validTravelPlan(plan) {
+  return Boolean(plan && typeof plan.place === 'string' && plan.place.length <= 80
+    && [plan.prepareMinutes, plan.travelMinutes].every(value =>
+      Number.isInteger(value) && value >= 0 && value <= TRAVEL_MINUTE_LIMIT)
+    && plan.prepareMinutes + plan.travelMinutes > 0);
+}
+
+function travelPlanFromInput(input) {
+  const place = (input.place || '').trim();
+  const prepareMinutes = Number(input.prepareMinutes || 0);
+  const travelMinutes = Number(input.travelMinutes || 0);
+  if (!place && prepareMinutes === 0 && travelMinutes === 0) return null;
+  const plan = { place, prepareMinutes, travelMinutes };
+  if (!validTravelPlan(plan)) throw new Error('준비와 이동 중 하나 이상을 1~720분으로 입력하세요.');
+  if (!normalizeTime(input.startTime)) throw new Error('준비·이동을 계산하려면 약속 시작 시각을 입력하세요.');
+  return plan;
+}
+
+function travelTiming(date, entry) {
+  const plan = entry.travelPlan;
+  if (!validTravelPlan(plan) || !normalizeTime(entry.startTime)) return null;
+  const appointment = dateFromKey(date);
+  const [hours, minutes] = entry.startTime.split(':').map(Number);
+  appointment.setHours(hours, minutes);
+  const arrival = appointment.getTime();
+  const departure = arrival - plan.travelMinutes * 60000;
+  return { arrival, departure, preparation: departure - plan.prepareMinutes * 60000 };
+}
+
+function travelTimeLabel(timestamp, referenceDate) {
+  const date = new Date(timestamp);
+  const clock = minutesToTime(date.getHours() * 60 + date.getMinutes());
+  return keyFromDate(date) === referenceDate ? clock : `${date.getMonth() + 1}/${date.getDate()} ${clock}`;
+}
+
+function travelTimesText(date, timing, plan) {
+  const label = [];
+  if (plan.prepareMinutes) label.push(`준비 ${travelTimeLabel(timing.preparation, date)}`);
+  if (plan.travelMinutes) label.push(`출발 ${travelTimeLabel(timing.departure, date)}`);
+  label.push(`약속 ${travelTimeLabel(timing.arrival, date)}`);
+  return label.join(' · ');
+}
+
+function travelStatus(timing, plan, now) {
+  now = Math.floor(now / 60000) * 60000;
+  const until = timestamp => formatHours(Math.ceil((timestamp - now) / 60000));
+  if (now < timing.preparation) return `${plan.prepareMinutes ? '준비' : '출발'}까지 ${until(timing.preparation)}`;
+  if (now < timing.departure) return plan.travelMinutes ? `준비할 시간 · 출발까지 ${until(timing.departure)}` : `준비할 시간 · 약속까지 ${until(timing.arrival)}`;
+  const arrivalIfLeavingNow = now + plan.travelMinutes * 60000;
+  if (arrivalIfLeavingNow <= timing.arrival) return '지금 출발할 시간이에요.';
+  return `지금 출발하면 ${travelTimeLabel(arrivalIfLeavingNow, keyFromDate(new Date(now)))} 도착 · ${formatHours(Math.ceil((arrivalIfLeavingNow - timing.arrival) / 60000))} 늦어요`;
+}
+
+function nextTravelPlan(now) {
+  const today = keyFromDate(new Date(now));
+  const prefix = entriesStorageKey('');
+  const dates = [];
+  for (let i = 0; i < appStorage.length; i++) {
+    const key = appStorage.key(i);
+    if (key?.startsWith(prefix)) {
+      const date = key.slice(prefix.length);
+      if (date >= today && isValidDateKey(date)) dates.push(date);
+    }
+  }
+  for (const date of dates.sort()) {
+    let next = null;
+    for (const entry of loadEntries(date)) {
+      if (entry.status) continue;
+      const timing = travelTiming(date, entry);
+      if (timing && timing.arrival > now && (!next || timing.arrival < next.timing.arrival)) next = { date, entry, timing };
+    }
+    if (next) return next;
+  }
+  return null;
+}
+
+function renderNextTravel() {
+  const now = Date.now();
+  const next = nextTravelPlan(now);
+  els.homeTravel.classList.toggle('hidden', !next);
+  if (!next) return;
+  const { date, entry, timing } = next;
+  const plan = entry.travelPlan;
+  els.homeTravel.dataset.date = date;
+  els.homeTravelTitle.textContent = plan.place ? `${entry.title} · ${plan.place}` : entry.title;
+  els.homeTravelStatus.textContent = travelStatus(timing, plan, now);
+  els.homeTravelTimes.textContent = travelTimesText(keyFromDate(new Date(now)), timing, plan);
+}
+
 function entrySpan(entry) {
   const start = minutesFromTime(entry.startTime);
   if (!normalizeTime(entry.endTime) || entry.endTime === entry.startTime) return { startOffset: start, duration: null };
@@ -900,7 +991,8 @@ function validateBackup(backup) {
         && typeof t.name === 'string' && validEntries(t.entries));
     } else if (key.startsWith('pbl_timetracker_entries_')) {
       valid = validEntries(value) && value.every(e => typeof e.id === 'string'
-        && (e.status === null || STATUSES.includes(e.status)));
+        && (e.status === null || STATUSES.includes(e.status))
+        && (e.travelPlan === undefined || (normalizeTime(e.startTime) && validTravelPlan(e.travelPlan))));
     } else if (key.startsWith('pbl_timetracker_goals_')) {
       valid = validGoals(value) && dateFromKey(key.slice(-10)).getDay() === 0;
     } else {
@@ -938,10 +1030,15 @@ function renderTimeline(entries) {
   const timed = entries
     .filter((entry) => entry.startTime !== null)
     .sort((a, b) => entrySpan(a).startOffset - entrySpan(b).startOffset);
-  const gaps = dayGaps(selectedDate, entries);
-  let gapIndex = 0;
+  const travelWindows = dayTravelWindows(selectedDate, entries);
+  const slots = dayGaps(selectedDate, entries, GAP_MIN_MINUTES, travelWindows)
+    .map(gap => ({ start: gap.start, render: () => gapSlot(gap) }))
+    .concat(travelWindows.map(window => ({ start: window.start, render: () => travelSlot(window) })))
+    .sort((a, b) => a.start - b.start);
+  let slotIndex = 0;
   timed.slice(0, visibleEntryLimit).forEach((entry) => {
-      while (gaps[gapIndex] && gaps[gapIndex].end <= entrySpan(entry).startOffset) container.appendChild(gapSlot(gaps[gapIndex++]));
+      const startOffset = entrySpan(entry).startOffset;
+      while (slots[slotIndex] && slots[slotIndex].start <= startOffset) container.appendChild(slots[slotIndex++].render());
       const row = document.createElement('div');
       row.className = 'activity-row';
       const clock = document.createElement('div');
@@ -969,6 +1066,7 @@ function renderTimeline(entries) {
       const duration = entryDurationMinutes(entry);
       detail.textContent = `${categoryLabel(entry.category)}${duration === null ? ' · 종료 시각 미지정' : ` · ${formatHours(duration)}`}`;
       if (entry.endTime === entry.startTime) detail.textContent = `${categoryLabel(entry.category)} · 종료 시각 확인 필요`;
+      if (validTravelPlan(entry.travelPlan) && entry.travelPlan.place) detail.textContent += ` · ${entry.travelPlan.place}`;
       body.appendChild(title);
       body.appendChild(detail);
       content.appendChild(icon);
@@ -1009,6 +1107,7 @@ function renderTimeline(entries) {
       container.appendChild(row);
     });
   if (timed.length > visibleEntryLimit) container.appendChild(moreEntriesButton(timed.length));
+  else while (slots[slotIndex]) container.appendChild(slots[slotIndex++].render());
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'open-slot';
@@ -1067,6 +1166,7 @@ function homeProgress(stats, goals) {
 }
 
 function renderHome() {
+  renderNextTravel();
   const stats = summarizeWeek();
   const goals = loadGoals();
   const progress = homeProgress(stats, goals);
@@ -1900,12 +2000,14 @@ function commitEntry(input, source = null) {
   if (endTime && !startTime) throw new Error('종료 시각을 넣으려면 시작 시각도 필요해요.');
   if (startTime && startTime === endTime) throw new Error('시작과 종료 시각은 달라야 해요.');
   if (input.status && !STATUSES.includes(input.status)) throw new Error('상태를 확인하세요.');
+  const plan = travelPlanFromInput(input);
   const sourceEntries = source ? loadEntries(source.date) : null;
   const original = sourceEntries ? sourceEntries.find(entry => entry.id === source.id) : null;
   if (source && !original) throw new Error('삭제된 기록입니다. 새 기록으로 추가하세요.');
   if (source && source.snapshot && JSON.stringify(original) !== source.snapshot) throw new Error('기록이 변경되었어요. 닫고 다시 열어 수정하세요.');
   const entry = { id: original ? original.id : (typeof input.id === 'string' && input.id.length <= 100 ? input.id : makeId()), title, category: input.category,
     startTime, endTime, status: input.status || null, createdAt: original ? original.createdAt : new Date().toISOString() };
+  if (plan) entry.travelPlan = plan;
   const sameDate = Boolean(source) && source.date === input.date;
   const targetBase = sameDate ? sourceEntries : loadEntries(input.date);
   const changes = [[entriesStorageKey(input.date), targetBase.filter(item => item.id !== entry.id).concat(entry)]];
@@ -1929,6 +2031,11 @@ function openEntryEditor(id = null, date = selectedDate) {
   els.entryStartInput.value = entry ? entry.startTime || '' : '';
   els.entryEndInput.value = entry ? entry.endTime || '' : '';
   els.entryStatusInput.value = entry ? entry.status || '' : '';
+  const plan = draft?.values || entry?.travelPlan;
+  els.entryPlaceInput.value = plan?.place || '';
+  els.entryPrepareInput.value = plan?.prepareMinutes || '';
+  els.entryTravelInput.value = plan?.travelMinutes || '';
+  els.entryTravelDetails.open = Boolean(plan?.place || plan?.prepareMinutes || plan?.travelMinutes);
   if (draft && draft.values) {
     const values = draft.values;
     els.entryTitleInput.value = values.title || '';
@@ -1939,6 +2046,7 @@ function openEntryEditor(id = null, date = selectedDate) {
     els.entryStatusInput.value = values.status || '';
   }
   els.entryDraftStatus.textContent = draft ? (!entry && id ? '원본이 삭제되어 초안을 새 기록으로 복원했어요.' : '이 기기에 보관한 초안을 복원했어요.') : '닫거나 새로고침해도 작성 중인 내용을 보관합니다.';
+  updateTravelPreview();
   els.entryError.textContent = '';
   els.toast.classList.add('hidden');
   els.recordActions.classList.add('hidden');
@@ -1959,14 +2067,26 @@ function handleEntrySave(event) {
   event.preventDefault();
   try {
     const date = els.entryDateInput.value;
-    commitEntry({ title: els.entryTitleInput.value, date, category: els.entryCategoryInput.value,
-      startTime: els.entryStartInput.value, endTime: els.entryEndInput.value, status: els.entryStatusInput.value }, editorSource);
+    commitEntry(manualValues(), editorSource);
     clearManualDraft(); closeEntryEditor();
     setAppView('daily');
     selectDate(date);
     render();
     showToast('기록을 저장했어요.');
   } catch (error) { els.entryError.textContent = error.message || '기록을 저장하지 못했습니다.'; }
+}
+
+function updateTravelPreview() {
+  const input = manualValues();
+  let text = '약속 시작 시각을 기준으로 계산해요.';
+  try {
+    const plan = travelPlanFromInput(input);
+    if (plan && isValidDateKey(input.date)) {
+      const timing = travelTiming(input.date, { startTime: input.startTime, travelPlan: plan });
+      text = travelTimesText(input.date, timing, plan);
+    }
+  } catch (error) { text = error.message; }
+  els.entryTravelPreview.textContent = text;
 }
 
 function offerUndo(action, message) {
@@ -2640,11 +2760,51 @@ function minutesToTime(minutes) {
   return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 }
 
-function dayGaps(date, entries, minGap = GAP_MIN_MINUTES) {
-  const intervals = entries.map(entry => intervalForEntry(date, entry)).filter(Boolean).sort((a, b) => a.start - b.start);
-  if (!intervals.length) return [];
+function dayTravelWindows(date, entries) {
+  const next = dateFromKey(date);
+  next.setDate(next.getDate() + 1);
+  const nextDate = keyFromDate(next);
+  const windows = [];
+  for (const [entryDate, appointments, offset] of [[date, entries, 0], [nextDate, loadEntries(nextDate), DAY_MINUTES]]) {
+    for (const entry of appointments) {
+      if (entry.status === 'missed') continue;
+      const timing = travelTiming(entryDate, entry);
+      if (!timing) continue;
+      const plan = entry.travelPlan;
+      const arrival = offset + minutesFromTime(entry.startTime);
+      const start = Math.max(0, arrival - plan.travelMinutes - plan.prepareMinutes);
+      const end = Math.min(arrival, DAY_MINUTES);
+      if (start < end) windows.push({ start, end, date: entryDate, entry, timing });
+    }
+  }
+  return windows;
+}
+
+function travelSlot({ start, end, date, entry, timing }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'travel-card travel-slot';
+  const endTime = end === DAY_MINUTES ? '24:00' : minutesToTime(end);
+  const time = document.createElement('span');
+  time.className = 'travel-label';
+  time.textContent = `${minutesToTime(start)}–${endTime}`;
+  const title = document.createElement('strong');
+  title.textContent = `준비·이동 · ${entry.title}`;
+  const detail = document.createElement('span');
+  detail.className = 'travel-times';
+  detail.textContent = travelTimesText(selectedDate, timing, entry.travelPlan);
+  button.append(time, title, detail);
+  button.addEventListener('click', () => openEntryEditor(entry.id, date));
+  return button;
+}
+
+function dayGaps(date, entries, minGap = GAP_MIN_MINUTES, travelWindows = dayTravelWindows(date, entries)) {
   const [y, m, d] = date.split('-').map(Number);
   const base = Date.UTC(y, m - 1, d) / 60000;
+  const windows = travelWindows.map(window => ({ start: base + window.start, end: base + window.end }));
+  const intervals = entries.map(entry => intervalForEntry(date, entry)).filter(Boolean)
+    .concat(windows).sort((a, b) => a.start - b.start);
+  if (!intervals.length) return [];
   const gaps = [];
   let end = intervals[0].end;
   intervals.slice(1).forEach(interval => {
@@ -2901,9 +3061,18 @@ function exportIcs() {
 }
 
 function bindEvents() {
-  ['entry-title-input', 'entry-date-input', 'entry-category-input', 'entry-start-input', 'entry-end-input', 'entry-status-input'].forEach(id => {
-    document.getElementById(id).addEventListener('input', () => { manualDraftDirty = true; saveManualDraft(); });
+  els.entryForm.addEventListener('input', () => {
+    manualDraftDirty = true;
+    saveManualDraft();
+    if (els.entryTravelDetails.open) updateTravelPreview();
   });
+  els.homeTravel.addEventListener('click', () => {
+    selectDate(els.homeTravel.dataset.date);
+    setAppView('daily');
+  });
+  const refreshTravel = () => { if (document.visibilityState === 'visible') renderNextTravel(); };
+  document.addEventListener('visibilitychange', refreshTravel);
+  setInterval(refreshTravel, 15000);
   els.discardDraftBtn.addEventListener('click', () => {
     if (!confirm('이 기기에 보관한 작성 초안을 비울까요? 저장된 활동은 유지됩니다.')) return;
     const source = editorSource;
@@ -3015,12 +3184,14 @@ function cacheEls() {
     'app-status', 'auth-notice', 'demo-banner', 'demo-menu-link', 'time-summary', 'week-chart', 'month-grid', 'month-label', 'month-summary', 'prev-month-btn', 'next-month-btn', 'ics-btn', 'entry-draft-status', 'discard-draft-btn', 'pwa-status', 'install-app-btn', 'update-app-btn',
     'entry-overlay', 'entry-form', 'entry-editor-title', 'entry-close-btn', 'entry-title-input', 'entry-date-input',
     'entry-category-input', 'entry-start-input', 'entry-end-input', 'entry-status-input', 'entry-error',
+    'entry-travel-details', 'entry-place-input', 'entry-prepare-input', 'entry-travel-input', 'entry-travel-preview',
     'undo-banner', 'undo-message', 'undo-btn', 'record-actions', 'manual-entry-btn', 'ai-entry-btn',
     'search-open-btn', 'search-overlay', 'search-close-btn', 'search-form', 'search-query', 'search-category', 'search-from', 'search-to', 'search-count', 'search-results',
     'review-summary', 'review-categories', 'review-goals', 'sync-status', 'sync-account', 'sync-now-btn', 'sync-conflicts', 'sync-use-cloud-btn', 'sync-use-local-btn',
     'sync-recovery-btn',
     'nav-home', 'home-settings-btn', 'home-week-btn', 'home-all-stats-btn', 'home-progress-value',
     'home-progress-label', 'home-progress-bar', 'home-greeting', 'home-categories', 'home-tasks', 'home-task-count', 'goal-details',
+    'home-travel', 'home-travel-title', 'home-travel-status', 'home-travel-times',
     'app-root', 'view-title', 'nav-daily', 'nav-journal', 'nav-chat', 'nav-stats', 'nav-menu',
     'stats-week-range', 'stats-cards', 'stats-extra', 'stats-week-panel', 'stats-month-panel', 'show-week-stats', 'show-month-calendar',
     'week-chart-legend', 'week-chart-hint', 'month-preview-title', 'month-preview-summary', 'month-preview-list', 'month-open-day',

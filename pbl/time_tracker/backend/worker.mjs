@@ -5,6 +5,9 @@ const validCategory = category => CATEGORIES.includes(category) || (typeof categ
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const dateValid = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= '1900-01-01'
   && !Number.isNaN(Date.parse(value)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+const validTravelPlan = plan => plan && typeof plan.place === 'string' && plan.place.length <= 80
+  && [plan.prepareMinutes, plan.travelMinutes].every(value => Number.isInteger(value) && value >= 0 && value <= 720)
+  && plan.prepareMinutes + plan.travelMinutes > 0;
 
 export function validRecord(key, value) {
   if (typeof key !== 'string') return false;
@@ -21,7 +24,8 @@ export function validRecord(key, value) {
   if (key === 'pbl_timetracker_templates') return Array.isArray(value) && value.length <= 500 && value.every(template =>
     template && typeof template.id === 'string' && typeof template.name === 'string' && template.name.length <= 100 && validEntries(template.entries));
   if (match[1] === 'entries') return validEntries(value) && value.every(entry => typeof entry.id === 'string'
-    && entry.id.length <= 150 && (entry.status === null || ['done', 'missed'].includes(entry.status)));
+    && entry.id.length <= 150 && (entry.status === null || ['done', 'missed'].includes(entry.status))
+    && (entry.travelPlan === undefined || (TIME.test(entry.startTime) && validTravelPlan(entry.travelPlan))));
   if (match[1] === 'goals') return value && typeof value === 'object' && !Array.isArray(value)
     && new Date(`${match[2]}T00:00:00Z`).getUTCDay() === 0
     && Object.entries(value).every(([category, minutes]) => validCategory(category) && Number.isInteger(minutes) && minutes > 0 && minutes <= 10080);

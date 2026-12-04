@@ -26,6 +26,10 @@
     <section class="home-view" aria-label="홈 대시보드">
       <div class="home-top"><span class="little-note">Small steps<br>Big results ↗</span><button id="home-settings-btn" class="home-profile" type="button" aria-label="설정 열기">D<span></span></button></div>
       <div class="home-greeting"><p id="home-greeting">오늘도 반가워요,</p><h2>나만의 속도로.</h2><p>좋아하는 일로 채우는 하루, 한 걸음씩.</p></div>
+      <button id="home-travel" class="travel-card hidden" type="button">
+        <span class="travel-label">다음 이동</span><strong id="home-travel-title"></strong>
+        <span id="home-travel-status" class="travel-status"></span><span id="home-travel-times" class="travel-times"></span>
+      </button>
       <button id="home-timer-btn" class="menu-action" type="button"><strong id="home-timer-label">타이머 · 포모도로 시작</strong> <span aria-hidden="true">◷</span></button>
       <button id="home-week-btn" class="week-hero" type="button" aria-label="이번 주 통계와 목표 보기">
         <svg class="mountain-art" aria-hidden="true" viewBox="0 0 500 180" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#c4c7ae"/><stop offset="1" stop-color="#687c6b"/></linearGradient></defs><path fill="url(#sky)" d="M0 0h500v180H0z"/><path fill="#7c8f7c" d="m0 90 65-48 58 24 82-48 85 59 69-46 88 36 53-29v142H0z"/><path fill="#51695c" d="m0 103 78-31 66 49 96-55 73 29 83-21 104 34v72H0z"/><path fill="#2f4c3e" d="m0 85 105 62 77-20 70 20 85-35 163 24v44H0z"/><path fill="#193a2d" d="m22 30-13 37h8L3 94h15v43h8V94h15L27 67h8Zm42 47L53 106h7l-13 24h13v38h7v-38h13l-13-24h7Zm374-5-12 34h8l-14 26h14v48h8v-48h14l-14-26h8Z"/></svg>
@@ -251,6 +255,15 @@
       <label class="field-label" for="entry-category-input">분류</label><select id="entry-category-input"><option value="study">공부</option><option value="work">업무</option><option value="exercise">운동</option><option value="sleep">수면</option><option value="meal">식사</option><option value="commute">이동</option><option value="rest">휴식</option><option value="other">기타</option></select>
       <div class="editor-times"><label>시작<input id="entry-start-input" type="time"></label><label>종료<input id="entry-end-input" type="time"></label></div>
       <p class="stats-hint">시각을 비우면 할 일로 저장해요. 종료가 시작보다 이르면 다음 날로 계산합니다.</p>
+      <details id="entry-travel-details" class="travel-fields">
+        <summary>준비·이동 시간</summary>
+        <label class="field-label" for="entry-place-input">도착 장소 (선택)</label><input id="entry-place-input" maxlength="80" placeholder="예: 학교 정문">
+        <div class="editor-times">
+          <label>준비 (분)<input id="entry-prepare-input" type="number" min="0" max="720" step="1" inputmode="numeric" placeholder="예: 15"></label>
+          <label>이동 (분)<input id="entry-travel-input" type="number" min="0" max="720" step="1" inputmode="numeric" placeholder="예: 30"></label>
+        </div>
+        <p id="entry-travel-preview" class="stats-hint" aria-live="polite">약속 시작 시각을 기준으로 계산해요.</p>
+      </details>
       <label class="field-label" for="entry-status-input">상태</label><select id="entry-status-input"><option value="">기록됨</option><option value="done">완료</option><option value="missed">못 했어요</option></select>
       <p id="entry-error" class="form-error" role="alert"></p><button class="primary-btn" type="submit">저장</button>
     </form>
