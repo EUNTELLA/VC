@@ -29,8 +29,10 @@ const KNOWN_MODELS = ['openai/gpt-4o-mini', 'anthropic/claude-haiku-4.5', 'googl
 const VALID_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DAY_MINUTES = 24 * 60;
 const TRAVEL_MINUTE_LIMIT = 720;
+const TRAVEL_BUFFER_LIMIT = 120;
 const TOAST_MS = 3000;
 const GAP_MIN_MINUTES = 30;
+const PLANNER_VIEW_KEY = 'pbl_timetracker_planner_view';
 
 const DEMO_MODE = Boolean(window.location?.search && new URLSearchParams(window.location.search).get('demo') === '1');
 const appStorage = DEMO_MODE ? createDemoStorage() : localStorage;
@@ -42,6 +44,8 @@ const els = {};
 let toastTimer = null;
 let syncClient = null;
 let googleSignInAvailable = false;
+let kakaoTravelAvailable = false;
+let routeLookup = null;
 let editorSource = null;
 let undoAction = null;
 let undoTimer = null;
@@ -50,6 +54,7 @@ let manualDraftDirty = false;
 let aiDraftDate = null;
 const aiTurns = [];
 let visibleEntryLimit = 50;
+let plannerView = readJSON(PLANNER_VIEW_KEY, DEMO_MODE, value => typeof value === 'boolean');
 let viewMonth = null;
 let monthPreviewDate = null;
 const DRAFTS_KEY = 'pbl_timetracker_drafts';
@@ -72,7 +77,7 @@ let timerBaseTitle = '';
 
 function setAppStatus(message, state = 'saved') {
   if (!els.appStatus) return;
-  els.appStatus.textContent = message;
+  if (els.appStatus.textContent !== message) els.appStatus.textContent = message;
   els.appStatus.setAttribute('data-state', state);
 }
 
@@ -100,7 +105,8 @@ function writeDrafts(drafts) {
 function manualValues() {
   return { title: els.entryTitleInput.value, date: els.entryDateInput.value, category: els.entryCategoryInput.value,
     startTime: els.entryStartInput.value, endTime: els.entryEndInput.value, status: els.entryStatusInput.value,
-    place: els.entryPlaceInput.value, prepareMinutes: els.entryPrepareInput.value, travelMinutes: els.entryTravelInput.value };
+    place: els.entryPlaceInput.value, prepareMinutes: els.entryPrepareInput.value, travelMinutes: els.entryTravelInput.value,
+    bufferMinutes: els.entryBufferInput.value };
 }
 
 function saveManualDraft() {
@@ -528,19 +534,23 @@ function minutesFromTime(value) {
 }
 
 function validTravelPlan(plan) {
-  return Boolean(plan && typeof plan.place === 'string' && plan.place.length <= 80
-    && [plan.prepareMinutes, plan.travelMinutes].every(value =>
-      Number.isInteger(value) && value >= 0 && value <= TRAVEL_MINUTE_LIMIT)
-    && plan.prepareMinutes + plan.travelMinutes > 0);
+  if (!plan || typeof plan.place !== 'string' || plan.place.length > 80) return false;
+  const { prepareMinutes, travelMinutes, bufferMinutes = 0 } = plan;
+  const total = prepareMinutes + travelMinutes + bufferMinutes;
+  return [prepareMinutes, travelMinutes].every(value => Number.isInteger(value) && value >= 0 && value <= TRAVEL_MINUTE_LIMIT)
+    && Number.isInteger(bufferMinutes) && bufferMinutes >= 0 && bufferMinutes <= TRAVEL_BUFFER_LIMIT
+    && total > 0 && total <= DAY_MINUTES;
 }
 
 function travelPlanFromInput(input) {
   const place = (input.place || '').trim();
   const prepareMinutes = Number(input.prepareMinutes || 0);
   const travelMinutes = Number(input.travelMinutes || 0);
-  if (!place && prepareMinutes === 0 && travelMinutes === 0) return null;
-  const plan = { place, prepareMinutes, travelMinutes };
-  if (!validTravelPlan(plan)) throw new Error('준비와 이동 중 하나 이상을 1~720분으로 입력하세요.');
+  const bufferMinutes = Number(input.bufferMinutes || 0);
+  if (!place && prepareMinutes === 0 && travelMinutes === 0 && bufferMinutes === 0) return null;
+  const plan = input.bufferMinutes === '' || input.bufferMinutes === undefined
+    ? { place, prepareMinutes, travelMinutes } : { place, prepareMinutes, travelMinutes, bufferMinutes };
+  if (!validTravelPlan(plan)) throw new Error('준비·이동은 각각 최대 720분, 도착 여유는 최대 120분이에요. 전체는 1분~24시간으로 입력하세요.');
   if (!normalizeTime(input.startTime)) throw new Error('준비·이동을 계산하려면 약속 시작 시각을 입력하세요.');
   return plan;
 }
@@ -551,9 +561,10 @@ function travelTiming(date, entry) {
   const appointment = dateFromKey(date);
   const [hours, minutes] = entry.startTime.split(':').map(Number);
   appointment.setHours(hours, minutes);
-  const arrival = appointment.getTime();
+  const deadline = appointment.getTime();
+  const arrival = deadline - (plan.bufferMinutes || 0) * 60000;
   const departure = arrival - plan.travelMinutes * 60000;
-  return { arrival, departure, preparation: departure - plan.prepareMinutes * 60000 };
+  return { deadline, arrival, departure, preparation: departure - plan.prepareMinutes * 60000 };
 }
 
 function travelTimeLabel(timestamp, referenceDate) {
@@ -566,7 +577,8 @@ function travelTimesText(date, timing, plan) {
   const label = [];
   if (plan.prepareMinutes) label.push(`준비 ${travelTimeLabel(timing.preparation, date)}`);
   if (plan.travelMinutes) label.push(`출발 ${travelTimeLabel(timing.departure, date)}`);
-  label.push(`약속 ${travelTimeLabel(timing.arrival, date)}`);
+  if (plan.bufferMinutes) label.push(`도착 목표 ${travelTimeLabel(timing.arrival, date)}`);
+  label.push(`약속 ${travelTimeLabel(timing.deadline, date)}`);
   return label.join(' · ');
 }
 
@@ -574,10 +586,13 @@ function travelStatus(timing, plan, now) {
   now = Math.floor(now / 60000) * 60000;
   const until = timestamp => formatHours(Math.ceil((timestamp - now) / 60000));
   if (now < timing.preparation) return `${plan.prepareMinutes ? '준비' : '출발'}까지 ${until(timing.preparation)}`;
-  if (now < timing.departure) return plan.travelMinutes ? `준비할 시간 · 출발까지 ${until(timing.departure)}` : `준비할 시간 · 약속까지 ${until(timing.arrival)}`;
+  if (now < timing.departure) return plan.travelMinutes ? `준비할 시간 · 출발까지 ${until(timing.departure)}` : `준비할 시간 · 약속까지 ${until(timing.deadline)}`;
   const arrivalIfLeavingNow = now + plan.travelMinutes * 60000;
-  if (arrivalIfLeavingNow <= timing.arrival) return '지금 출발할 시간이에요.';
-  return `지금 출발하면 ${travelTimeLabel(arrivalIfLeavingNow, keyFromDate(new Date(now)))} 도착 · ${formatHours(Math.ceil((arrivalIfLeavingNow - timing.arrival) / 60000))} 늦어요`;
+  if (arrivalIfLeavingNow <= timing.arrival) return plan.travelMinutes ? '지금 출발할 시간이에요.' : '도착 목표 시각이에요.';
+  if (!plan.travelMinutes) return `약속까지 ${until(timing.deadline)}`;
+  const gap = (timing.deadline - arrivalIfLeavingNow) / 60000;
+  const status = gap < 0 ? `${formatHours(-gap)} 늦어요` : gap ? `여유 ${formatHours(gap)}` : '약속 시각에 도착해요';
+  return `지금 출발하면 ${travelTimeLabel(arrivalIfLeavingNow, keyFromDate(new Date(now)))} 도착 · ${status}`;
 }
 
 function nextTravelPlan(now) {
@@ -596,7 +611,7 @@ function nextTravelPlan(now) {
     for (const entry of loadEntries(date)) {
       if (entry.status) continue;
       const timing = travelTiming(date, entry);
-      if (timing && timing.arrival > now && (!next || timing.arrival < next.timing.arrival)) next = { date, entry, timing };
+      if (timing && timing.deadline > now && (!next || timing.deadline < next.timing.deadline)) next = { date, entry, timing };
     }
     if (next) return next;
   }
@@ -1139,6 +1154,7 @@ function setAppView(view) {
     button.classList.toggle('is-active', key === view);
     button.setAttribute('aria-current', key === view ? 'page' : 'false');
   });
+  updatePlannerView();
   if (view === 'home') {
     selectDate(todayDateStr());
     renderHome();
@@ -1147,6 +1163,21 @@ function setAppView(view) {
     if (aiDraftDate !== selectedDate) loadAiChatDate(selectedDate);
     els.aiChatTitle.focus();
   }
+}
+
+function updatePlannerView() {
+  const show = plannerView && els.appRoot.dataset.view === 'daily';
+  els.dailyPlanner.hidden = !show;
+  els.scheduleList.hidden = show;
+  els.showPlanner.setAttribute('aria-pressed', String(show));
+  els.showScheduleList.setAttribute('aria-pressed', String(!show));
+  if (show) renderPlanner(loadEntries(selectedDate));
+}
+
+function setPlannerView(enabled) {
+  plannerView = enabled;
+  try { appStorage.setItem(PLANNER_VIEW_KEY, JSON.stringify(enabled)); } catch (error) { /* The current view remains usable. */ }
+  updatePlannerView();
 }
 
 function setStatsPanel(showMonth) {
@@ -1173,8 +1204,8 @@ function renderHome() {
   els.homeProgressValue.textContent = progress.value;
   els.homeProgressLabel.textContent = progress.label;
   els.homeProgressBar.style.width = `${progress.percent}%`;
-  const hour = new Date().getHours();
-  els.homeGreeting.textContent = hour < 12 ? '좋은 아침이에요,' : hour < 18 ? '기분 좋은 오후예요,' : '오늘도 수고했어요,';
+  const today = todayDateStr();
+  els.homeDate.textContent = formatDateLabel(today);
   els.homeCategories.innerHTML = '';
   const categories = allCategoryKeys().filter(key => goals[key] || stats.minutesByCategory[key]);
   const shown = categories.length ? categories.sort((a, b) => Number(Boolean(goals[b])) - Number(Boolean(goals[a])) || stats.minutesByCategory[b] - stats.minutesByCategory[a]) : ['study', 'work', 'exercise'];
@@ -1217,7 +1248,7 @@ function renderHome() {
     });
     els.homeCategories.appendChild(card);
   });
-  const entries = loadEntries(todayDateStr());
+  const entries = loadEntries(today);
   els.homeTaskCount.textContent = `${entries.length}개 활동`;
   els.homeTasks.innerHTML = '';
   if (!entries.length) {
@@ -1311,6 +1342,134 @@ function renderTodos(entries) {
   }
 }
 
+function plannerBlocks(date, entries) {
+  const previous = dateFromKey(date);
+  previous.setDate(previous.getDate() - 1);
+  const previousDate = keyFromDate(previous);
+  const blocks = [];
+  for (const [entryDate, records, offset] of [[previousDate, loadEntries(previousDate), -DAY_MINUTES], [date, entries, 0]]) {
+    for (const entry of records) {
+      if (!normalizeTime(entry.startTime)) continue;
+      const span = entrySpan(entry);
+      const start = offset + span.startOffset;
+      const end = start + (span.duration || 0);
+      if (end < 0 || (end === 0 && start < 0)) continue;
+      blocks.push({ date: entryDate, entry, start: Math.max(0, start), end: Math.min(DAY_MINUTES, end), isTravel: false });
+    }
+  }
+  for (const window of dayTravelWindows(date, entries)) blocks.push({ ...window, isTravel: true });
+  return blocks.sort((a, b) => a.start - b.start || b.end - a.end);
+}
+
+function renderPlanner(entries) {
+  const tasks = entries.filter(entry => entry.startTime === null);
+  const done = tasks.filter(entry => entry.status === 'done').length;
+  els.plannerTaskCount.textContent = `${done}/${tasks.length} 완료`;
+  els.plannerTaskEmpty.hidden = tasks.length > 0;
+  els.plannerMoreTasks.hidden = tasks.length <= visibleEntryLimit;
+  els.plannerTaskList.replaceChildren();
+  for (const entry of tasks.slice(0, visibleEntryLimit)) {
+    const row = document.createElement('li');
+    row.className = 'planner-task';
+    row.dataset.status = entry.status || 'pending';
+    const dot = document.createElement('span');
+    dot.className = 'planner-dot';
+    dot.title = categoryLabel(entry.category);
+    applyCategoryColor(dot, entry.category);
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'planner-task-name';
+    edit.textContent = entry.title;
+    edit.setAttribute('aria-label', `${entry.title} 수정`);
+    edit.addEventListener('click', () => openEntryEditor(entry.id, selectedDate));
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'planner-check';
+    check.dataset.entryId = entry.id;
+    check.checked = entry.status === 'done';
+    check.indeterminate = entry.status === 'missed';
+    check.setAttribute('aria-label', `${entry.title} 완료`);
+    check.addEventListener('change', () => {
+      try {
+        updateEntryStatus(entry.id, () => check.checked ? 'done' : null);
+        Array.from(els.plannerTaskList.getElementsByTagName('input')).find(input => input.dataset.entryId === entry.id)?.focus();
+      } catch (error) {
+        check.checked = entry.status === 'done';
+        check.indeterminate = entry.status === 'missed';
+        showToast('할 일의 상태를 저장하지 못했어요.');
+      }
+    });
+    row.append(dot, edit, check);
+    els.plannerTaskList.appendChild(row);
+  }
+  const grid = els.plannerGrid;
+  const keepScroll = grid.dataset.date === selectedDate;
+  const scrollTop = grid.scrollTop;
+  const blocks = plannerBlocks(selectedDate, entries);
+  const minutes = summarizeDay(entries).totalMinutes;
+  els.plannerRecordedTime.textContent = `기록 ${formatHours(minutes)}`;
+  grid.replaceChildren();
+  for (let hour = 0; hour < 24; hour++) grid.appendChild(plannerHour(hour, blocks));
+  grid.dataset.date = selectedDate;
+  const firstHour = Math.min(6, Math.floor((blocks[0]?.start ?? 360) / 60));
+  grid.scrollTop = keepScroll ? scrollTop : grid.children[firstHour].offsetTop;
+}
+
+function plannerHour(hour, blocks) {
+  const start = hour * 60;
+  const end = start + 60;
+  const row = document.createElement('div');
+  row.className = 'planner-hour';
+  const label = document.createElement('span');
+  label.className = 'planner-hour-label';
+  label.textContent = String(hour).padStart(2, '0');
+  const track = document.createElement('div');
+  track.className = 'planner-hour-track';
+  const laneEnds = [];
+  let overflow = 0;
+  for (const block of blocks) {
+    if (block.start >= end) break;
+    const isMarker = block.start === block.end;
+    if (block.end < start || (!isMarker && block.end === start)) continue;
+    const clippedStart = Math.max(start, block.start);
+    const clippedEnd = Math.min(end, isMarker ? block.start + 2 : block.end);
+    let lane = laneEnds.findIndex(value => value <= clippedStart);
+    if (lane < 0) lane = laneEnds.length;
+    if (lane >= 3) { overflow++; continue; }
+    laneEnds[lane] = clippedEnd;
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = 'planner-block';
+    cell.dataset.status = block.isTravel ? 'travel' : block.entry.status || 'pending';
+    if (isMarker) cell.classList.add('planner-marker');
+    applyCategoryColor(cell, block.isTravel ? 'commute' : block.entry.category);
+    cell.style.left = `${(clippedStart - start) / 60 * 100}%`;
+    cell.style.width = `${(clippedEnd - clippedStart) / 60 * 100}%`;
+    cell.style.top = `${lane * 22 + 4}px`;
+    const title = block.isTravel ? `준비·이동 · ${block.entry.title}` : block.entry.title;
+    const time = isMarker ? `${minutesToTime(block.start)} · 종료 미정`
+      : `${minutesToTime(block.start)}–${block.end === DAY_MINUTES ? '24:00' : minutesToTime(block.end)}`;
+    cell.title = `${title} · ${time} · ${categoryLabel(block.isTravel ? 'commute' : block.entry.category)}`;
+    cell.setAttribute('aria-label', `${cell.title} 수정`);
+    const labelHour = Math.floor(block.start / 60) + (block.start % 60 > 38 ? 1 : 0);
+    if (hour === labelHour && clippedEnd - clippedStart >= 22) cell.textContent = title;
+    cell.addEventListener('click', () => openEntryEditor(block.entry.id, block.date));
+    track.appendChild(cell);
+  }
+  track.style.minHeight = `${Math.max(31, laneEnds.length * 22 + (overflow ? 22 : 8))}px`;
+  if (overflow) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'planner-hour-more';
+    more.textContent = `+${overflow}`;
+    more.setAttribute('aria-label', `겹친 기록 ${overflow}개를 일정 목록에서 보기`);
+    more.addEventListener('click', () => { setPlannerView(false); els.showScheduleList.focus(); });
+    track.appendChild(more);
+  }
+  row.append(label, track);
+  return row;
+}
+
 function renderDayMeta() {
   const meta = loadDayMeta(selectedDate);
   els.mottoInput.value = meta.motto;
@@ -1321,6 +1480,7 @@ function render() {
   const entries = loadEntries(selectedDate);
   renderTimeline(entries);
   renderTodos(entries);
+  if (plannerView && els.appRoot.dataset.view === 'daily') renderPlanner(entries);
   renderWeek();
   renderHome();
 }
@@ -1334,10 +1494,13 @@ function deleteEntry(id) {
 }
 
 function cycleStatus(id) {
+  updateEntryStatus(id, status => status === 'done' ? 'missed' : status === 'missed' ? null : 'done');
+}
+
+function updateEntryStatus(id, nextStatus) {
   const entries = loadEntries(selectedDate).map((entry) => {
     if (entry.id !== id) return entry;
-    const next = entry.status === 'done' ? 'missed' : entry.status === 'missed' ? null : 'done';
-    return { ...entry, status: next };
+    return { ...entry, status: nextStatus(entry.status) };
   });
   saveEntries(selectedDate, entries);
   render();
@@ -1856,7 +2019,9 @@ async function loadGoogleSignIn() {
   try {
     const response = await fetch('/api/auth/options', { cache: 'no-store' });
     if (!response.ok) return;
-    googleSignInAvailable = (await response.json()).googleSignIn === true;
+    const options = await response.json();
+    googleSignInAvailable = options.googleSignIn === true;
+    kakaoTravelAvailable = options.kakaoTravel === true;
     renderAccountActions();
   } catch (error) { /* The platform sign-in remains available. */ }
 }
@@ -1865,7 +2030,7 @@ function restoreAuthView() {
   if (!window.location?.search) return;
   const params = new URLSearchParams(window.location.search);
   const view = params.get('view');
-  if (view === 'chat' || view === 'menu' || view === 'stats' || view === 'daily' || view === 'journal') setAppView(view);
+  if (view === 'home' || view === 'chat' || view === 'menu' || view === 'stats' || view === 'daily' || view === 'journal') setAppView(view);
   else if (DEMO_MODE) setAppView('stats');
   if (view === 'stats' && params.get('panel') === 'month') setStatsPanel(true);
   const messages = {
@@ -2035,7 +2200,11 @@ function openEntryEditor(id = null, date = selectedDate) {
   els.entryPlaceInput.value = plan?.place || '';
   els.entryPrepareInput.value = plan?.prepareMinutes || '';
   els.entryTravelInput.value = plan?.travelMinutes || '';
-  els.entryTravelDetails.open = Boolean(plan?.place || plan?.prepareMinutes || plan?.travelMinutes);
+  els.entryBufferInput.value = plan?.bufferMinutes ?? '';
+  els.entryTravelDetails.open = Boolean(plan?.place || plan?.prepareMinutes || plan?.travelMinutes || plan?.bufferMinutes);
+  resetRouteLookup();
+  els.entryRouteOrigin.open = false;
+  els.entryRouteOriginInput.value = '';
   if (draft && draft.values) {
     const values = draft.values;
     els.entryTitleInput.value = values.title || '';
@@ -2056,6 +2225,7 @@ function openEntryEditor(id = null, date = selectedDate) {
 
 function closeEntryEditor() {
   if (!saveManualDraft()) return;
+  resetRouteLookup();
   els.entryOverlay.classList.add('hidden');
   els.aiFab.setAttribute('aria-expanded', 'false');
   editorSource = null;
@@ -2087,6 +2257,129 @@ function updateTravelPreview() {
     }
   } catch (error) { text = error.message; }
   els.entryTravelPreview.textContent = text;
+}
+
+function resetRouteLookup() {
+  routeLookup?.abort();
+  routeLookup = null;
+  els.entryRouteCurrent.disabled = false;
+  els.entryRouteSearch.disabled = false;
+  els.entryRouteStatus.textContent = '';
+  els.entryRouteChoices.replaceChildren();
+}
+
+function currentRoutePosition() {
+  if (!navigator.geolocation) return Promise.reject(new Error('이 기기에서 위치를 확인할 수 없어요. 출발지를 직접 선택하세요.'));
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }),
+      () => reject(new Error('현재 위치를 확인하지 못했어요. 위치를 허용하거나 출발지를 직접 선택하세요.')),
+      { timeout: 10000, maximumAge: 0 }
+    );
+  });
+}
+
+async function requestKakaoRoute(action, body, signal) {
+  const response = await fetch(`/api/travel/${action}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal, cache: 'no-store'
+  });
+  if (response.status === 401 || response.redirected) throw new Error('카카오맵 경로를 조회하려면 먼저 DAILY에 로그인하세요.');
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.error || '카카오맵 경로를 조회하지 못했어요.');
+  return result;
+}
+
+async function chooseRoutePlace(query, label, signal) {
+  els.entryRouteStatus.textContent = `${label} 검색 중…`;
+  const { places } = await requestKakaoRoute('places', { query }, signal);
+  signal.throwIfAborted();
+  if (!places.length) throw new Error(`${label}를 찾지 못했어요. 역 이름이나 주소를 다시 입력하세요.`);
+  if (places.length === 1) return places[0];
+  els.entryRouteStatus.textContent = `검색 결과에서 ${label}를 선택하세요.`;
+  return new Promise((resolve, reject) => {
+    const cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+    for (const place of places) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'secondary-btn';
+      option.textContent = place.address ? `${place.name} · ${place.address}` : place.name;
+      option.addEventListener('click', () => {
+        signal.removeEventListener('abort', cancel);
+        els.entryRouteChoices.replaceChildren();
+        resolve(place);
+      });
+      els.entryRouteChoices.appendChild(option);
+    }
+    els.entryRouteChoices.firstElementChild.focus();
+  });
+}
+
+async function lookupTravel(useCurrentLocation) {
+  resetRouteLookup();
+  const destinationName = els.entryPlaceInput.value.trim();
+  const originName = els.entryRouteOriginInput.value.trim();
+  const status = els.entryRouteStatus;
+  if (!kakaoTravelAvailable) {
+    status.textContent = '카카오맵 연동을 사용할 수 없어요. 이동 시간을 직접 입력할 수 있습니다.';
+    return;
+  }
+  if (!syncClient?.user) {
+    status.textContent = '카카오맵 경로를 조회하려면 먼저 DAILY에 로그인하세요.';
+    return;
+  }
+  if (!destinationName || (!useCurrentLocation && !originName)) {
+    status.textContent = !destinationName ? '도착 장소를 먼저 입력하세요.' : '출발지의 역 이름이나 주소를 입력하세요.';
+    return;
+  }
+
+  const request = new AbortController();
+  const { signal } = request;
+  routeLookup = request;
+  els.entryRouteCurrent.disabled = true;
+  els.entryRouteSearch.disabled = true;
+  try {
+    const destination = await chooseRoutePlace(destinationName, '도착지', signal);
+    signal.throwIfAborted();
+    let origin;
+    if (useCurrentLocation) {
+      status.textContent = '현재 위치 확인 중…';
+      try { origin = await currentRoutePosition(); }
+      catch (error) {
+        if (!signal.aborted) els.entryRouteOrigin.open = true;
+        throw error;
+      }
+    } else {
+      origin = await chooseRoutePlace(originName, '출발지', signal);
+    }
+    signal.throwIfAborted();
+    status.textContent = '카카오맵 대중교통 경로 조회 중…';
+    const route = await requestKakaoRoute('estimate', {
+      origin: { latitude: origin.latitude, longitude: origin.longitude },
+      destination: { latitude: destination.latitude, longitude: destination.longitude }
+    }, signal);
+    signal.throwIfAborted();
+    if (!Number.isInteger(route.minutes) || route.minutes < 0 || route.minutes > TRAVEL_MINUTE_LIMIT) {
+      throw new Error('카카오맵 이동 시간을 읽지 못했어요.');
+    }
+    els.entryPlaceInput.value = destination.name;
+    els.entryTravelInput.value = String(route.minutes);
+    if (!els.entryBufferInput.value) els.entryBufferInput.value = '10';
+    manualDraftDirty = true;
+    saveManualDraft();
+    updateTravelPreview();
+    const now = Date.now();
+    const eta = travelTimeLabel(now + route.minutes * 60000, keyFromDate(new Date(now)));
+    status.textContent = `카카오맵 대중교통 약 ${formatHours(route.minutes)} · 지금 출발 시 ${eta} 도착 예상`;
+  } catch (error) {
+    if (!signal.aborted) status.textContent = error.message || '경로를 조회하지 못했어요.';
+  } finally {
+    if (routeLookup === request) {
+      routeLookup = null;
+      els.entryRouteCurrent.disabled = false;
+      els.entryRouteSearch.disabled = false;
+    }
+  }
 }
 
 function offerUndo(action, message) {
@@ -2512,7 +2805,7 @@ function phaseMessage(state, changes) {
 function notifyPhaseChange(state, changes) {
   const message = phaseMessage(state, changes);
   announceTimer(message);
-  showToast(message);
+  if (els.appRoot.dataset.view !== 'home') showToast(message);
   playTimerChime(state.phase);
 }
 
@@ -2522,13 +2815,18 @@ function renderTimer(state, now = nowMs()) {
   els.timerBar.classList.toggle('hidden', !running);
   els.timerSetup.classList.toggle('hidden', running);
   els.timerRunning.classList.toggle('hidden', !running);
-  els.homeTimerLabel.textContent = running ? '타이머 실행 중 · 열어서 확인' : '타이머 · 포모도로 시작';
+  els.homeTimerPhase.hidden = !running;
+  els.homeTimerClock.hidden = !running;
   if (!running) {
+    els.homeTimerLabel.textContent = '타이머 · 포모도로 시작';
     document.title = timerBaseTitle;
     return;
   }
   const view = timerView(state, now);
   const title = timerDefaultTitle(state);
+  els.homeTimerLabel.textContent = title;
+  els.homeTimerPhase.textContent = view.label;
+  els.homeTimerClock.textContent = view.clock;
   els.timerBar.classList.toggle('is-break', view.phase === 'break');
   els.timerBar.classList.toggle('is-paused', view.paused);
   els.timerBarTitle.textContent = title;
@@ -2772,7 +3070,7 @@ function dayTravelWindows(date, entries) {
       if (!timing) continue;
       const plan = entry.travelPlan;
       const arrival = offset + minutesFromTime(entry.startTime);
-      const start = Math.max(0, arrival - plan.travelMinutes - plan.prepareMinutes);
+      const start = Math.max(0, arrival - plan.travelMinutes - plan.prepareMinutes - (plan.bufferMinutes || 0));
       const end = Math.min(arrival, DAY_MINUTES);
       if (start < end) windows.push({ start, end, date: entryDate, entry, timing });
     }
@@ -3061,11 +3359,21 @@ function exportIcs() {
 }
 
 function bindEvents() {
-  els.entryForm.addEventListener('input', () => {
+  els.showScheduleList.addEventListener('click', () => setPlannerView(false));
+  els.showPlanner.addEventListener('click', () => setPlannerView(true));
+  els.plannerAddTask.addEventListener('click', () => openEntryEditor());
+  els.plannerMoreTasks.addEventListener('click', () => { visibleEntryLimit += 50; renderPlanner(loadEntries(selectedDate)); });
+  els.entryForm.addEventListener('input', event => {
+    if ([els.entryPlaceInput, els.entryRouteOriginInput, els.entryTravelInput].includes(event.target)) resetRouteLookup();
+    if (event.target === els.entryRouteOriginInput) return;
     manualDraftDirty = true;
     saveManualDraft();
     if (els.entryTravelDetails.open) updateTravelPreview();
   });
+  els.entryRouteTools.classList.toggle('hidden', !CLOUD_SYNC_ENABLED);
+  els.entryRouteCurrent.addEventListener('click', () => lookupTravel(true));
+  els.entryRouteSearch.addEventListener('click', () => lookupTravel(false));
+  els.entryRouteOriginInput.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); lookupTravel(false); } });
   els.homeTravel.addEventListener('click', () => {
     selectDate(els.homeTravel.dataset.date);
     setAppView('daily');
@@ -3115,9 +3423,7 @@ function bindEvents() {
     els[`nav${view[0].toUpperCase()}${view.slice(1)}`].addEventListener('click', () => setAppView(view));
   });
   els.homeSettingsBtn.addEventListener('click', openSettingsModal);
-  for (const button of [els.homeWeekBtn, els.homeAllStatsBtn]) {
-    button.addEventListener('click', () => { setAppView('stats'); setStatsPanel(false); });
-  }
+  els.homeWeekBtn.addEventListener('click', () => { setAppView('stats'); setStatsPanel(false); });
   els.showWeekStats.addEventListener('click', () => setStatsPanel(false));
   els.showMonthCalendar.addEventListener('click', () => setStatsPanel(true));
   els.monthOpenDay.addEventListener('click', () => {
@@ -3181,16 +3487,20 @@ function bindEvents() {
 
 function cacheEls() {
   [
+    'show-schedule-list', 'show-planner', 'schedule-list', 'daily-planner', 'planner-task-count', 'planner-task-empty',
+    'planner-task-list', 'planner-add-task', 'planner-more-tasks', 'planner-recorded-time', 'planner-grid',
     'app-status', 'auth-notice', 'demo-banner', 'demo-menu-link', 'time-summary', 'week-chart', 'month-grid', 'month-label', 'month-summary', 'prev-month-btn', 'next-month-btn', 'ics-btn', 'entry-draft-status', 'discard-draft-btn', 'pwa-status', 'install-app-btn', 'update-app-btn',
     'entry-overlay', 'entry-form', 'entry-editor-title', 'entry-close-btn', 'entry-title-input', 'entry-date-input',
     'entry-category-input', 'entry-start-input', 'entry-end-input', 'entry-status-input', 'entry-error',
-    'entry-travel-details', 'entry-place-input', 'entry-prepare-input', 'entry-travel-input', 'entry-travel-preview',
+    'entry-travel-details', 'entry-place-input', 'entry-prepare-input', 'entry-travel-input', 'entry-buffer-input', 'entry-travel-preview',
+    'entry-route-tools', 'entry-route-current', 'entry-route-origin', 'entry-route-origin-input', 'entry-route-search', 'entry-route-status', 'entry-route-choices',
     'undo-banner', 'undo-message', 'undo-btn', 'record-actions', 'manual-entry-btn', 'ai-entry-btn',
     'search-open-btn', 'search-overlay', 'search-close-btn', 'search-form', 'search-query', 'search-category', 'search-from', 'search-to', 'search-count', 'search-results',
     'review-summary', 'review-categories', 'review-goals', 'sync-status', 'sync-account', 'sync-now-btn', 'sync-conflicts', 'sync-use-cloud-btn', 'sync-use-local-btn',
     'sync-recovery-btn',
-    'nav-home', 'home-settings-btn', 'home-week-btn', 'home-all-stats-btn', 'home-progress-value',
-    'home-progress-label', 'home-progress-bar', 'home-greeting', 'home-categories', 'home-tasks', 'home-task-count', 'goal-details',
+    'nav-home', 'home-settings-btn', 'home-week-btn', 'home-progress-value',
+    'home-progress-label', 'home-progress-bar', 'home-date', 'home-categories', 'home-tasks', 'home-task-count', 'goal-details',
+    'home-timer-phase', 'home-timer-clock',
     'home-travel', 'home-travel-title', 'home-travel-status', 'home-travel-times',
     'app-root', 'view-title', 'nav-daily', 'nav-journal', 'nav-chat', 'nav-stats', 'nav-menu',
     'stats-week-range', 'stats-cards', 'stats-extra', 'stats-week-panel', 'stats-month-panel', 'show-week-stats', 'show-month-calendar',
@@ -3230,9 +3540,28 @@ function seedDemoRecords() {
     [['발표 자료 구성', 'work', '10:00', '13:00'], ['독서', 'rest', '20:00', '21:00']],
     [['실습 과제 마무리', 'study', '09:30', '12:30'], ['자료 조사', 'work', '12:00', '15:00'], ['스트레칭', 'exercise', '21:00', '21:30']],
     [['프로젝트 화면 점검', 'work', '10:00', '12:30'], ['영어 공부', 'study', '15:00', '16:30'], ['점심', 'meal', '12:30', '13:15']],
-    [['시험 범위 정리', 'study', '09:00', '12:00'], ['발표 리허설', 'work', '14:00', '16:00'], ['헬스장', 'exercise', '18:00', '19:30']],
+    [['시험 범위 정리', 'study', '09:00', '12:00'], ['발표 리허설', 'work', '14:00', '16:00', null], ['헬스장', 'exercise', '18:00', '19:30']],
     [['오전 산책', 'exercise', '09:00', '10:00'], ['책 읽기', 'rest', '16:00', '17:30']]
   ];
+  const todaySchedule = [
+    ['발표 자료 초안 공유', 'work'],
+    ['팀원에게 발표 순서 확인하기', 'work', null, null, null],
+    ['데이터베이스 강의 복습', 'study', '09:00', '10:30'],
+    ['강의 복습 중 SQL 실습', 'study', '09:45', '10:10'],
+    ['점심 및 휴식', 'meal', '12:00', '12:45'],
+    ['PBL 시연 리허설', 'work', '15:00', '16:00', null],
+    ['동네에서 저녁 러닝', 'exercise', '18:30', '19:10'],
+    ['내일 회의 자료 챙기기', 'other', null, null, null]
+  ];
+  const appointments = new Map();
+  for (const [daysAhead, appointment] of [
+    [1, ['팀 프로젝트 점검', 'work', '12:00', '12:45', null, { place: '서울역', prepareMinutes: 20, travelMinutes: 35, bufferMinutes: 10 }]],
+    [4, ['발표 전 팀 리허설', 'study', '17:30', '18:15', null, { place: '학교 도서관', prepareMinutes: 15, travelMinutes: 25, bufferMinutes: 5 }]]
+  ]) {
+    const date = dateFromKey(TODAY_KEY);
+    date.setDate(date.getDate() + daysAhead);
+    appointments.set(keyFromDate(date), appointment);
+  }
   const week = currentWeekKeys();
   const previousWeek = week.map(key => {
     const date = dateFromKey(key);
@@ -3240,15 +3569,25 @@ function seedDemoRecords() {
     return keyFromDate(date);
   });
   const month = monthDates(TODAY_KEY.slice(0, 7)).filter((date, index) => index % 5 !== 2 && index % 5 !== 4);
-  const dates = new Set([...month, ...previousWeek.filter((date, index) => index % 2), ...week]);
+  const dates = new Set([...month, ...previousWeek.filter((date, index) => index % 2), ...week, ...appointments.keys()]);
   const records = [];
   for (const date of dates) {
-    const entries = schedules[dateFromKey(date).getDay()].map(([title, category, startTime, endTime], index) => ({
-      id: `sample-${date}-${index}`, title, category, startTime, endTime, status: title === '발표 리허설' ? null : 'done', createdAt: `${date}T09:00:00Z`
+    const activities = date === TODAY_KEY ? todaySchedule : [...schedules[dateFromKey(date).getDay()]];
+    if (appointments.has(date)) activities.push(appointments.get(date));
+    const defaultStatus = date > TODAY_KEY ? null : 'done';
+    const entries = activities.map(([title, category, startTime = null, endTime = null, status = defaultStatus, travelPlan], index) => ({
+      id: `sample-${date}-${index}`, title, category, startTime, endTime, status, createdAt: `${date}T09:00:00Z`,
+      ...(travelPlan && { travelPlan })
     }));
-    if (date === TODAY_KEY) entries.push({ id: 'sample-today-todo', title: '발표 순서 확인', category: 'work', startTime: null, endTime: null, status: null, createdAt: `${date}T09:00:00Z` });
     records.push([entriesStorageKey(date), entries]);
-    records.push([dayMetaStorageKey(date), { motto: '오늘 할 일부터 차근차근.', notes: '집중 시간과 쉬는 시간을 나눠 두니 계획대로 진행하기 쉬웠다.' }]);
+    if (date === TODAY_KEY) {
+      records.push([dayMetaStorageKey(date), {
+        motto: '발표의 첫 1분을 소리 내어 연습하기',
+        notes: 'SQL JOIN은 직접 표를 그려보니 이해하기 쉬웠다.\n리허설에서 망설인 부분은 슬라이드 4의 통계 설명. 내일 회의 전에 예시 하나를 더 준비하자.'
+      }]);
+    } else if (date < TODAY_KEY) {
+      records.push([dayMetaStorageKey(date), { motto: '오늘 할 일부터 차근차근.', notes: '집중 시간과 쉬는 시간을 나눠 두니 계획대로 진행하기 쉬웠다.' }]);
+    }
   }
   records.push([goalsStorageKey(), { study: 720, work: 600, exercise: 180 }]);
   records.push([TEMPLATES_KEY, [{ id: 'sample-morning', name: '오전 공부 루틴', entries: [

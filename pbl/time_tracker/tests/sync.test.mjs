@@ -48,7 +48,7 @@ test('direct Google sign-in creates an isolated session and revokes it on logout
     return Response.json({ sub: 'google-user', email: 'user@example.test', email_verified: true });
   });
   const request = (path, init) => worker.fetch(new Request(`https://daily.test${path}`, init), env);
-  assert.deepEqual(await (await request('/api/auth/options')).json(), { googleSignIn: true });
+  assert.deepEqual(await (await request('/api/auth/options')).json(), { googleSignIn: true, kakaoTravel: false });
   const start = await request('/auth/google/start?view=chat');
   assert.equal(start.status, 303);
   const destination = new URL(start.headers.get('location'));
@@ -291,7 +291,7 @@ test('appointment travel plans sync with their record and require a start time',
   const a = app.makeClient();
   const b = app.makeClient();
   const key = 'pbl_timetracker_entries_2026-12-02';
-  const travelPlan = { place: 'Station', prepareMinutes: 15, travelMinutes: 30 };
+  const travelPlan = { place: 'Station', prepareMinutes: 15, travelMinutes: 30, bufferMinutes: 10 };
   const entry = { id: 'train', title: 'Train', category: 'commute', status: null, startTime: '09:00', endTime: '10:00', travelPlan };
   assert.equal(validRecord(key, [{ ...entry, startTime: null }]), false);
   assert.equal(validRecord(key, [{ ...entry, travelPlan: { ...travelPlan, travelMinutes: 1.5 } }]), false);
@@ -299,4 +299,36 @@ test('appointment travel plans sync with their record and require a start time',
   await a.client.sync();
   await b.client.sync();
   assert.deepEqual(JSON.parse(b.store.getItem(key)), [entry]);
+});
+
+test('Kakao route lookup requires a same-origin session and returns only normalized place and duration data', async () => {
+  const env = { KAKAO_REST_API_KEY: 'test-kakao-key' };
+  const calls = [];
+  const worker = createWorker({}, async (address, options) => {
+    assert.equal(options.headers.Authorization, 'KakaoAK test-kakao-key');
+    const url = new URL(address);
+    calls.push(url);
+    if (url.pathname === '/v2/local/search/keyword.json') {
+      assert.equal(url.searchParams.get('query'), '서울역');
+      return Response.json({ documents: [{ place_name: '서울역', road_address_name: '서울특별시', x: '126.97', y: '37.55' }] });
+    }
+    assert.equal(url.pathname, '/v2/routing/publictraffic');
+    assert.equal(url.searchParams.get('start_x'), '127.05');
+    assert.equal(url.searchParams.get('end_y'), '37.55');
+    return Response.json({ status: 'OK', routes: [2410, 2060].map(totalTime => ({ properties: { totalTime } })) });
+  });
+  const send = (action, body, owner = 'alice', origin = 'https://daily.test', config = env) => worker.fetch(new Request(
+    `https://daily.test/api/travel/${action}`, { method: 'POST', headers: {
+      Origin: origin, 'Content-Type': 'application/json', ...(owner ? { 'oai-authenticated-user-id': owner } : {})
+    }, body: JSON.stringify(body) }), config);
+  assert.equal((await send('places', { query: '서울역' }, null)).status, 401);
+  assert.equal((await send('places', { query: '서울역' }, 'alice', 'https://outside.test')).status, 403);
+  assert.equal((await send('places', { query: '서울역' }, 'alice', 'https://daily.test', {})).status, 503);
+  assert.equal((await send('estimate', { origin: { latitude: 190, longitude: 127 } })).status, 400);
+  assert.equal(calls.length, 0);
+  const places = await (await send('places', { query: '서울역' })).json();
+  assert.deepEqual(places, { places: [{ name: '서울역', address: '서울특별시', longitude: 126.97, latitude: 37.55 }] });
+  const result = await send('estimate', { origin: { longitude: 127.05, latitude: 37.5 }, destination: places.places[0] });
+  assert.deepEqual(await result.json(), { minutes: 35 });
+  assert.equal(result.headers.get('cache-control'), 'no-store');
 });

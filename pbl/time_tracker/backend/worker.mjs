@@ -7,7 +7,9 @@ const dateValid = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= '1900-0
   && !Number.isNaN(Date.parse(value)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 const validTravelPlan = plan => plan && typeof plan.place === 'string' && plan.place.length <= 80
   && [plan.prepareMinutes, plan.travelMinutes].every(value => Number.isInteger(value) && value >= 0 && value <= 720)
-  && plan.prepareMinutes + plan.travelMinutes > 0;
+  && (plan.bufferMinutes === undefined || (Number.isInteger(plan.bufferMinutes) && plan.bufferMinutes >= 0 && plan.bufferMinutes <= 120))
+  && plan.prepareMinutes + plan.travelMinutes + (plan.bufferMinutes || 0) > 0
+  && plan.prepareMinutes + plan.travelMinutes + (plan.bufferMinutes || 0) <= 1440;
 
 export function validRecord(key, value) {
   if (typeof key !== 'string') return false;
@@ -49,7 +51,7 @@ function record(row) {
   return { key: row.record_key, value: row.payload === null ? null : JSON.parse(row.payload), revision: row.revision };
 }
 
-async function readAiBody(request) {
+async function readJsonBody(request, byteLimit) {
   const reader = request.body?.getReader();
   if (!reader) throw new Error('Missing request body');
   const decoder = new TextDecoder();
@@ -59,7 +61,7 @@ async function readAiBody(request) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > AI_BODY_LIMIT) {
+    if (size > byteLimit) {
       await reader.cancel();
       throw new RangeError('Request too large');
     }
@@ -75,7 +77,7 @@ async function handleSiteAi(request, env, fetchImpl) {
   const key = env.OPENROUTER_API_KEY?.trim();
   if (!key) return json({ error: '사이트 AI를 지금 사용할 수 없어요.' }, 503);
   let body;
-  try { body = await readAiBody(request); }
+  try { body = await readJsonBody(request, AI_BODY_LIMIT); }
   catch (error) { return json({ error: '요청 형식이나 입력 길이를 확인하세요.' }, error instanceof RangeError ? 413 : 400); }
   if (typeof body?.systemPrompt !== 'string' || !body.systemPrompt.trim() || body.systemPrompt.length > 14000 ||
       typeof body.text !== 'string' || !body.text.trim() || body.text.length > 6000) {
@@ -109,6 +111,66 @@ async function handleSiteAi(request, env, fetchImpl) {
     }
     console.warn('DAILY OpenRouter request failed');
     return json({ error: '사이트 AI 연결에 실패했어요. 잠시 뒤 다시 시도하세요.' }, 502);
+  }
+}
+
+function validRoutePoint(point) {
+  return Number.isFinite(point?.longitude) && Math.abs(point.longitude) <= 180
+    && Number.isFinite(point.latitude) && Math.abs(point.latitude) <= 90;
+}
+
+async function handleKakaoRoute(request, env, url, fetchImpl) {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (request.headers.get('origin') !== url.origin) return json({ error: 'Forbidden origin' }, 403);
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return json({ error: 'JSON required' }, 415);
+  const key = env.KAKAO_REST_API_KEY?.trim();
+  if (!key) return json({ error: '카카오맵 키가 등록되면 자동 경로를 조회할 수 있어요. 이동 시간은 직접 입력할 수 있습니다.' }, 503);
+  let body;
+  try { body = await readJsonBody(request, 2048); }
+  catch (error) { return json({ error: '경로 요청 형식을 확인하세요.' }, error instanceof RangeError ? 413 : 400); }
+
+  const searching = url.pathname === '/api/travel/places';
+  const upstream = new URL(searching ? '/v2/local/search/keyword.json' : '/v2/routing/publictraffic', 'https://dapi.kakao.com');
+  if (searching) {
+    const query = typeof body?.query === 'string' ? body.query.trim() : '';
+    if (!query || query.length > 80) return json({ error: '장소 이름이나 주소를 1~80자로 입력하세요.' }, 400);
+    upstream.search = new URLSearchParams({ query, size: '5' });
+  } else {
+    if (!validRoutePoint(body?.origin) || !validRoutePoint(body?.destination)) return json({ error: '출발지와 도착지를 확인하세요.' }, 400);
+    upstream.search = new URLSearchParams({
+      start_x: body.origin.longitude, start_y: body.origin.latitude,
+      end_x: body.destination.longitude, end_y: body.destination.latitude
+    });
+  }
+
+  try {
+    const response = await fetchImpl(upstream.href, {
+      headers: { Authorization: `KakaoAK ${key}`, Accept: 'application/json' },
+      redirect: 'manual', signal: AbortSignal.timeout(10000)
+    });
+    const data = await response.json().catch(() => null);
+    if (response.status === 429 || data?.code === -10) return json({ error: '카카오맵 조회 한도에 도달했어요. 잠시 뒤 다시 시도하거나 이동 시간을 입력하세요.' }, 429);
+    if (response.status === 401 || response.status === 403) return json({ error: '카카오맵 API 키와 사용 권한을 확인해 주세요.' }, 503);
+    if (!response.ok) return json({ error: '카카오맵에 연결하지 못했어요. 이동 시간을 직접 입력할 수 있습니다.' }, 502);
+    if (searching) {
+      if (!Array.isArray(data?.documents)) return json({ error: '카카오맵 장소 응답을 읽지 못했어요.' }, 502);
+      const places = data.documents.slice(0, 5).flatMap(place => {
+        const name = typeof place?.place_name === 'string' ? place.place_name.trim().slice(0, 80) : '';
+        const address = place?.road_address_name || place?.address_name;
+        const point = { longitude: Number(place?.x || NaN), latitude: Number(place?.y || NaN) };
+        return name && validRoutePoint(point) ? [{ name, address: typeof address === 'string' ? address.slice(0, 120) : '', ...point }] : [];
+      });
+      return json({ places });
+    }
+    if (data?.status === 'EQUAL_POINTS') return json({ minutes: 0 });
+    const durations = Array.isArray(data?.routes) ? data.routes
+      .map(route => route?.properties?.totalTime)
+      .filter(seconds => Number.isInteger(seconds) && seconds > 0 && seconds <= 720 * 60) : [];
+    if (data?.status !== 'OK' || !durations.length) return json({ error: '대중교통 경로를 찾지 못했어요. 장소를 다시 선택하거나 이동 시간을 입력하세요.' }, 404);
+    return json({ minutes: Math.ceil(Math.min(...durations) / 60) });
+  } catch (error) {
+    return json({ error: '카카오맵 응답을 받지 못했어요. 나중에 다시 시도해 주세요.' },
+      error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 504 : 502);
   }
 }
 
@@ -234,7 +296,9 @@ export function createWorker(assets = {}, fetchImpl = (...args) => fetch(...args
     const url = new URL(request.url);
     const platformOwner = request.headers.get('oai-authenticated-user-id');
     if (url.pathname.startsWith('/auth/google/')) return handleGoogle(request, env, url, platformOwner, fetchImpl);
-    if (url.pathname === '/api/auth/options' && request.method === 'GET') return json({ googleSignIn: googleConfigured(env) });
+    if (url.pathname === '/api/auth/options' && request.method === 'GET') return json({
+      googleSignIn: googleConfigured(env), kakaoTravel: Boolean(env.KAKAO_REST_API_KEY?.trim())
+    });
     if (!url.pathname.startsWith('/api/')) {
       if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', { status: 405 });
       const isDir = url.pathname.endsWith('/');
@@ -256,6 +320,7 @@ export function createWorker(assets = {}, fetchImpl = (...args) => fetch(...args
       ...(google ? { authProvider: 'google' } : {}),
       siteAiAvailable: Boolean(env.OPENROUTER_API_KEY?.trim()) });
     if (url.pathname === '/api/ai') return handleSiteAi(request, env, fetchImpl);
+    if (url.pathname === '/api/travel/places' || url.pathname === '/api/travel/estimate') return handleKakaoRoute(request, env, url, fetchImpl);
     if (url.pathname !== '/api/sync') return json({ error: 'Not found' }, 404);
     if (!env.DB) return json({ error: 'Database unavailable' }, 503);
     try {

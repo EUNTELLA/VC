@@ -34,7 +34,9 @@ function createApp(initial = []) {
     ['dayInput', 'submitBtn', 'statusMessage', 'toast', 'aiFab', 'dateText',
      'entryEditorTitle', 'entryTitleInput', 'entryDateInput', 'entryCategoryInput', 'entryStartInput', 'entryEndInput',
      'entryStatusInput', 'entryError', 'entryDraftStatus', 'entryOverlay', 'recordActions',
-     'entryPlaceInput', 'entryPrepareInput', 'entryTravelInput', 'entryTravelDetails', 'entryTravelPreview'].forEach(key => els[key] = fakeElement());
+     'entryPlaceInput', 'entryPrepareInput', 'entryTravelInput', 'entryBufferInput', 'entryTravelDetails', 'entryTravelPreview',
+     'entryRouteCurrent', 'entryRouteOrigin', 'entryRouteOriginInput', 'entryRouteSearch', 'entryRouteStatus', 'entryRouteChoices'].forEach(key => els[key] = fakeElement());
+    els.entryRouteChoices.replaceChildren = () => {};
     render = () => {};
     renderDayMeta = () => {};
     renderTemplates = () => {};
@@ -66,6 +68,31 @@ test('a midnight travel plan reserves the prior day without increasing recorded 
   assert.equal(app.run("summarizeDay(loadEntries('2026-12-02')).totalMinutes"), 30);
   assert.equal(app.run("nextTravelPlan(new Date(2026, 11, 1, 23).getTime()).entry.title"), 'Early train');
   assert.equal(app.run("nextTravelPlan(new Date(2026, 11, 2, 1).getTime())"), null);
+});
+
+test('arrival buffer advances the departure, but lateness still uses the appointment deadline', () => {
+  const app = createApp();
+  app.run(`const plan = { place: '서울역', prepareMinutes: 15, travelMinutes: 35, bufferMinutes: 10 };
+    const timing = travelTiming('2026-12-01', { startTime: '12:00', travelPlan: plan });
+    const at = (h, m) => new Date(2026, 11, 1, h, m).getTime();`);
+  assert.equal(app.run("travelTimesText('2026-12-01', timing, plan)"), '준비 11:00 · 출발 11:15 · 도착 목표 11:50 · 약속 12:00');
+  assert.equal(app.run('travelStatus(timing, plan, at(11, 20))'), '지금 출발하면 11:55 도착 · 여유 5분');
+  assert.equal(app.run('travelStatus(timing, plan, at(11, 30))'), '지금 출발하면 12:05 도착 · 5분 늦어요');
+});
+
+test('planner keeps precise minutes, overnight continuity, and untimed tasks out of the time grid', () => {
+  const app = createApp();
+  app.run(`commitEntry({ title: '야간 집중', date: '2026-12-01', category: 'study', startTime: '23:45', endTime: '00:20' });
+    commitEntry({ title: '복습', date: '2026-12-02', category: 'study' });
+    commitEntry({ title: '수업', date: '2026-12-02', category: 'study', startTime: '09:13', endTime: '09:48' });
+    commitEntry({ title: '미팅', date: '2026-12-02', category: 'work', startTime: '11:30' });`);
+  const blocks = app.run(`JSON.stringify(plannerBlocks('2026-12-02', loadEntries('2026-12-02'))
+    .map(({ entry, start, end, date }) => [entry.title, start, end, date]))`);
+  assert.deepEqual(JSON.parse(blocks), [
+    ['야간 집중', 0, 20, '2026-12-01'],
+    ['수업', 553, 588, '2026-12-02'],
+    ['미팅', 690, 690, '2026-12-02']
+  ]);
 });
 
 test('travel settings survive a saved draft and follow the edited appointment date', () => {

@@ -111,8 +111,19 @@ async function run() {
     assert.match(await a.evaluate('els.timerRunDate.textContent'), /2026-11-25/);
     const dialShot = await a.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(artifacts, 'pomodoro-dial.png'), Buffer.from(dialShot.data, 'base64'));
+    await a.evaluate('window.__beforeTimerReload = true');
     await a.send('Page.reload');
-    await until(a, 'typeof syncClient !== "undefined" && syncClient && !syncClient.running');
+    await until(a, '!window.__beforeTimerReload && typeof syncClient !== "undefined" && syncClient && !syncClient.running');
+    assert.equal(await a.evaluate('els.appRoot.dataset.view'), 'home');
+    assert.equal(await a.evaluate('els.timerBar.getClientRects().length'), 0);
+    assert.match(await a.evaluate('els.homeTimerClock.textContent'), /^\d{2}:\d{2}$/);
+    assert.equal(await a.evaluate('els.homeTimerClock.getClientRects().length > 0'), true);
+    await a.evaluate('setAppStatus("동기화 완료", "ready")');
+    assert.equal(await a.evaluate('els.appStatus.getClientRects().length'), 0);
+    await a.evaluate('setAppStatus("동기화 충돌", "conflict")');
+    assert.equal(await a.evaluate('els.appStatus.getClientRects().length > 0'), true);
+    await a.evaluate('setAppStatus("동기화 완료", "ready")');
+    assert.equal(await a.evaluate('document.querySelector(".home-focus").open'), false);
     await a.evaluate('document.getElementById("home-timer-btn").click()');
     assert.equal(await a.evaluate('readTimer().recordDate'), '2026-11-25');
     await a.evaluate('document.getElementById("timer-cancel-btn").click(); closeTimerModal(); selectDate(todayDateStr()); setAppView("home")');
@@ -255,6 +266,30 @@ async function run() {
     assert.equal(await a.evaluate('loadEntries(selectedDate).filter(entry => entry.title === "<공부>").length'), 1);
     await a.evaluate('els.navChat.click(); selectDate("2026-11-26")');
     assert.equal(await a.evaluate('els.dayInput.value'), '다음 날 초안');
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
+    const actionLayout = `(() => {
+      const button = els.aiFab.getBoundingClientRect();
+      const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+      return { button: [button.x, button.y, button.width, button.height], navWidth: nav.width, gap: nav.top - button.bottom };
+    })()`;
+    const chatAction = await a.evaluate(actionLayout);
+    assert.deepEqual(chatAction.button.slice(2), [58, 58]);
+    assert.equal(chatAction.navWidth, 290);
+    assert.ok(chatAction.gap >= 8);
+    await a.evaluate('els.navJournal.click(); els.aiFab.click()');
+    const notesAction = await a.evaluate(actionLayout);
+    assert.deepEqual(notesAction.button, chatAction.button);
+    assert.equal(notesAction.navWidth, 212);
+    assert.ok(notesAction.gap >= 8);
+    assert.equal(await a.evaluate('els.aiFab.getAttribute("aria-expanded")'), 'true');
+    assert.ok(await a.evaluate('els.aiFab.getBoundingClientRect().top - els.recordActions.getBoundingClientRect().bottom >= 8'));
+    await a.evaluate('els.navChat.click()');
+    assert.equal(await a.evaluate('els.aiFab.getAttribute("aria-expanded")'), 'false');
+    await a.evaluate('els.aiFab.click(); els.manualEntryBtn.click()');
+    assert.equal(await a.evaluate('els.entryOverlay.classList.contains("hidden")'), false);
+    await a.evaluate('els.entryCloseBtn.click()');
+    assert.equal(await a.evaluate('els.dayInput.value'), '다음 날 초안');
+    await a.send('Emulation.setDeviceMetricsOverride', { width: 430, height: 940, deviceScaleFactor: 1, mobile: true });
     await a.evaluate('els.navMenu.click(); syncClient.user.authProvider = "google"; renderAccountActions()');
     assert.equal(await a.evaluate('els.accountAccess.open || els.exportBtn.closest("details").open'), false, 'Account and backup settings start collapsed');
     assert.equal(await a.evaluate('els.accountAccess.classList.contains("hidden")'), false);
@@ -276,6 +311,16 @@ async function run() {
     assert.equal(await a.evaluate('(() => { const stats = summarizeWeek(); return stats.totalMinutes > stats.uniqueMinutes && stats.uniqueMinutes > stats.completedMinutes; })()'), true);
     assert.ok(await a.evaluate('els.weekChart.querySelectorAll(".chart-segment").length > 7'));
     assert.notEqual(await a.evaluate('loadDayMeta(todayDateStr()).motto'), 'normal mode sentinel');
+    await a.evaluate('els.navDaily.click()');
+    assert.equal(await a.evaluate('els.dailyPlanner.hidden'), false);
+    assert.equal(await a.evaluate('els.plannerTaskCount.textContent'), '1/3 완료');
+    assert.ok(await a.evaluate('els.plannerGrid.querySelectorAll(".planner-block").length >= 5'));
+    await a.evaluate('els.navJournal.click()');
+    assert.match(await a.evaluate('els.notesInput.value'), /SQL JOIN/);
+    await a.evaluate('els.navHome.click()');
+    assert.equal(await a.evaluate('els.homeTravelTitle.textContent'), '팀 프로젝트 점검 · 서울역');
+    assert.match(await a.evaluate('els.homeTravelTimes.textContent'), /10:55.*11:15.*11:50/);
+    assert.equal(await a.evaluate('nextTravelPlan(Date.now()).date > todayDateStr()'), true);
     await a.evaluate('commitEntry({title:"샘플 기록 수정", date: todayDateStr(), category:"study", status:"done"})');
     assert.equal(await a.evaluate('loadEntries(todayDateStr()).some(entry => entry.title === "샘플 기록 수정")'), true);
     assert.equal(await a.evaluate('JSON.parse(localStorage.getItem(dayMetaStorageKey(todayDateStr()))).motto'), 'normal mode sentinel');
@@ -307,8 +352,80 @@ async function run() {
     assert.equal(await a.evaluate('els.entryPlaceInput.value'), '학교');
     await a.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
     assert.equal(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+    await b.evaluate(`kakaoTravelAvailable = true;
+      window.kakaoChecks = { location: 0, denied: false };
+      navigator.geolocation.getCurrentPosition = (success, failure) => {
+        window.kakaoChecks.location++;
+        if (window.kakaoChecks.denied) failure();
+        else success({coords: {latitude: 37.55, longitude: 126.94}});
+      };
+      const originalFetchForRoutes = fetch;
+      window.fetch = (url, options) => {
+        if (url === '/api/travel/places') {
+          const {query} = JSON.parse(options.body);
+          const places = query === '서울역' ? [
+            {name:'서울역 KTX', address:'봉래동', latitude:37.55, longitude:126.97},
+            {name:'서울역 지하철', address:'동자동', latitude:37.56, longitude:126.98}
+          ] : [{name:query, address:'마포구', latitude:37.55, longitude:126.94}];
+          return Promise.resolve(Response.json({places}));
+        }
+        if (url === '/api/travel/estimate') {
+          window.kakaoChecks.last = JSON.parse(options.body);
+          return Promise.resolve(Response.json({minutes:35}));
+        }
+        return originalFetchForRoutes(url, options);
+      };
+      selectDate('2026-12-07'); openEntryEditor(); els.entryTravelDetails.open = true;`);
+    await input(b, 'entry-title-input', '서울역 도착');
+    await input(b, 'entry-start-input', '12:00');
+    await input(b, 'entry-place-input', '서울역');
+    await input(b, 'entry-prepare-input', '15');
+    assert.equal(await b.evaluate('window.kakaoChecks.location'), 0);
+    await b.evaluate('els.entryRouteCurrent.click()');
+    await until(b, 'els.entryRouteChoices.children.length === 2');
+    await b.evaluate('els.entryRouteChoices.firstElementChild.click()');
+    await until(b, 'els.entryTravelInput.value === "35"');
+    assert.equal(await b.evaluate('window.kakaoChecks.location'), 1);
+    assert.equal(await b.evaluate('window.kakaoChecks.last.destination.longitude'), 126.97);
+    assert.equal(await b.evaluate('els.entryTravelPreview.textContent'), '준비 11:00 · 출발 11:15 · 도착 목표 11:50 · 약속 12:00');
+    await b.evaluate('window.kakaoChecks.denied = true; els.entryRouteCurrent.click()');
+    await until(b, 'els.entryRouteOrigin.open && !els.entryRouteSearch.disabled');
+    await input(b, 'entry-route-origin-input', '신촌역');
+    await b.evaluate('els.entryRouteSearch.click()');
+    await until(b, 'els.entryRouteStatus.textContent.includes("35분")');
+    assert.equal(await b.evaluate('window.kakaoChecks.location'), 2);
+    await b.evaluate('els.entryForm.requestSubmit()');
+    const savedPlan = await b.evaluate('loadEntries("2026-12-07").find(entry => entry.title === "서울역 도착").travelPlan');
+    assert.deepEqual(savedPlan, { place: '서울역 KTX', prepareMinutes: 15, travelMinutes: 35, bufferMinutes: 10 });
+    await b.evaluate(`commitEntry({title:'전공 과제 제출', date:selectedDate, category:'study'});
+      commitEntry({title:'발표 자료 검토', date:selectedDate, category:'work'});
+      commitEntry({title:'전공 수업', date:selectedDate, category:'study', startTime:'09:10', endTime:'10:40'});
+      commitEntry({title:'팀 회의', date:selectedDate, category:'work', startTime:'10:20', endTime:'11:20'});
+      els.showPlanner.click();`);
+    assert.equal(await b.evaluate('els.showPlanner.getAttribute("aria-pressed")'), 'true');
+    assert.equal(await b.evaluate('els.scheduleList.hidden && els.plannerGrid.children.length === 24'), true);
+    assert.equal(await b.evaluate('els.plannerTaskCount.textContent'), '0/2 완료');
+    await b.evaluate('els.plannerTaskList.querySelector("input").click()');
+    assert.equal(await b.evaluate('els.plannerTaskCount.textContent'), '1/2 완료');
+    assert.equal(await b.evaluate('loadEntries(selectedDate).find(entry => entry.title === "전공 과제 제출").status'), 'done');
+    const blockLabel = '.planner-block[aria-label^="전공 수업"]';
+    assert.match(await b.evaluate(`document.querySelector(${JSON.stringify(blockLabel)}).style.left`), /^16\.666/);
+    await b.evaluate(`document.querySelector(${JSON.stringify(blockLabel)}).click()`);
+    assert.equal(await b.evaluate('els.entryStartInput.value'), '09:10');
+    await b.evaluate('els.entryCloseBtn.click(); els.plannerAddTask.click()');
+    assert.equal(await b.evaluate('els.entryStartInput.value'), '');
+    await input(b, 'entry-title-input', '읽을 자료 확인');
+    await b.evaluate('els.entryForm.requestSubmit()');
+    assert.equal(await b.evaluate('els.plannerTaskCount.textContent'), '1/3 완료');
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 820, deviceScaleFactor: 1, mobile: true });
+    assert.equal(await b.evaluate('document.documentElement.scrollWidth <= innerWidth && els.plannerGrid.clientWidth === els.plannerGrid.scrollWidth'), true);
+    const plannerShot = await b.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(artifacts, 'mobile-planner.png'), Buffer.from(plannerShot.data, 'base64'));
+    await b.evaluate('els.showScheduleList.click()');
+    assert.equal(await b.evaluate('els.dailyPlanner.hidden && !els.scheduleList.hidden'), true);
     const report = { passed: true, browser: version.Browser, identity: 'synthetic local account', physicalDevicesTested: false,
-      scenarios: ['isolated sample data and reset on reload', 'weekly stacked chart and calendar preview navigation', 'compact menu, backup disclosure and Google account actions', 'AI chat date isolation, result link and draft preservation', 'timer selected date and reload', 'six pomodoro presets and custom duration', 'circular countdown, pause and break at mobile width', 'compact home category cards', 'draft after reload', 'midnight full duration', 'two device sync', 'offline reload and edit', 'simultaneous conflict choice and recovery', 'delete undo', 'update preserves draft', 'search', 'manifest and API cache exclusion', '120 long-title records with pagination at 320/360/430/768/1280px', 'travel plan form, timeline, current time, and mobile layout'], artifacts };
+      scenarios: ['isolated sample data and reset on reload', 'weekly stacked chart and calendar preview navigation', 'compact menu, backup disclosure and Google account actions', 'AI chat date isolation, result link and draft preservation', 'shared add button across notes and AI at 320px', 'timer selected date and reload', 'six pomodoro presets and custom duration', 'circular countdown, pause and break at mobile width', 'home timer shown once and routine sync notices hidden while conflicts remain visible', 'draft after reload', 'midnight full duration', 'two device sync', 'offline reload and edit', 'simultaneous conflict choice and recovery', 'delete undo', 'update preserves draft', 'search', 'manifest and API cache exclusion', '120 long-title records with pagination at 320/360/430/768/1280px', 'travel plan form, timeline, current time, and mobile layout', 'mock Kakao destination choice, location fallback, and arrival buffer', 'planner at 320px, task creation and completion, and exact-hour block editing'], artifacts };
     fs.writeFileSync(path.join(artifacts, 'report.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report));
   } finally {

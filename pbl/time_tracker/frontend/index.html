@@ -24,22 +24,29 @@
     <p id="auth-notice" class="status-message hidden" role="status"></p>
     <div id="timer-bar" class="timer-bar hidden"><button id="timer-bar-open" class="timer-bar-open" type="button" aria-label="실행 중인 타이머 열기"><span class="timer-dot" aria-hidden="true"></span><span class="timer-bar-text"><strong id="timer-bar-title"></strong><span id="timer-bar-phase"></span></span><span id="timer-bar-clock" class="timer-bar-clock"></span></button></div>
     <section class="home-view" aria-label="홈 대시보드">
-      <div class="home-top"><span class="little-note">Small steps<br>Big results ↗</span><button id="home-settings-btn" class="home-profile" type="button" aria-label="설정 열기">D<span></span></button></div>
-      <div class="home-greeting"><p id="home-greeting">오늘도 반가워요,</p><h2>나만의 속도로.</h2><p>좋아하는 일로 채우는 하루, 한 걸음씩.</p></div>
-      <button id="home-travel" class="travel-card hidden" type="button">
-        <span class="travel-label">다음 이동</span><strong id="home-travel-title"></strong>
-        <span id="home-travel-status" class="travel-status"></span><span id="home-travel-times" class="travel-times"></span>
+      <header class="home-top">
+        <div><h1>오늘</h1><p id="home-date"></p></div>
+        <button id="home-settings-btn" class="header-btn" type="button">AI 설정</button>
+      </header>
+      <section class="home-now" aria-label="이동 및 타이머">
+        <button id="home-travel" class="travel-card hidden" type="button">
+          <span class="home-travel-heading"><span class="travel-label">다음 이동</span><strong id="home-travel-title"></strong></span>
+          <span id="home-travel-status" class="travel-status"></span><span id="home-travel-times" class="travel-times"></span>
+        </button>
+        <button id="home-timer-btn" class="home-timer-action" type="button">
+          <span><strong id="home-timer-label">타이머 · 포모도로 시작</strong><span id="home-timer-phase" class="home-timer-phase" hidden></span></span>
+          <span id="home-timer-clock" class="home-timer-clock" hidden></span>
+        </button>
+      </section>
+      <section aria-labelledby="home-tasks-title">
+        <div class="home-section-heading"><h2 id="home-tasks-title">오늘 일정</h2><span id="home-task-count"></span></div>
+        <div id="home-tasks" class="home-tasks"></div>
+      </section>
+      <button id="home-week-btn" class="home-week-overview" type="button" aria-label="이번 주 통계와 목표 보기">
+        <span class="home-week-line"><strong>이번 주</strong><span><span id="home-progress-value">0 / 7</span> <span id="home-progress-label">기록한 날</span></span></span>
+        <span class="home-week-track"><span id="home-progress-bar"></span></span>
       </button>
-      <button id="home-timer-btn" class="menu-action" type="button"><strong id="home-timer-label">타이머 · 포모도로 시작</strong> <span aria-hidden="true">◷</span></button>
-      <button id="home-week-btn" class="week-hero" type="button" aria-label="이번 주 통계와 목표 보기">
-        <svg class="mountain-art" aria-hidden="true" viewBox="0 0 500 180" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#c4c7ae"/><stop offset="1" stop-color="#687c6b"/></linearGradient></defs><path fill="url(#sky)" d="M0 0h500v180H0z"/><path fill="#7c8f7c" d="m0 90 65-48 58 24 82-48 85 59 69-46 88 36 53-29v142H0z"/><path fill="#51695c" d="m0 103 78-31 66 49 96-55 73 29 83-21 104 34v72H0z"/><path fill="#2f4c3e" d="m0 85 105 62 77-20 70 20 85-35 163 24v44H0z"/><path fill="#193a2d" d="m22 30-13 37h8L3 94h15v43h8V94h15L27 67h8Zm42 47L53 106h7l-13 24h13v38h7v-38h13l-13-24h7Zm374-5-12 34h8l-14 26h14v48h8v-48h14l-14-26h8Z"/></svg>
-        <span class="hero-eyebrow">이번 주의 작은 성취</span><span class="hero-main" id="home-progress-value">0 / 7</span><span class="hero-bottom"><span id="home-progress-label">기록한 날</span><span>계속 나아가기 ↗</span></span><span class="hero-track"><span id="home-progress-bar"></span></span>
-      </button>
-      <div class="home-section-heading"><h3>이번 주 집중</h3><button id="home-all-stats-btn" type="button">전체 보기 ↗</button></div>
-      <div id="home-categories" class="home-categories"></div>
-      <div class="home-section-heading"><h3>오늘의 할 일</h3><span id="home-task-count"></span></div>
-      <div id="home-tasks" class="home-tasks"></div>
-      <p class="little-note footer-note">Better<br>than yesterday ↗</p>
+      <details class="home-focus"><summary>분류별 기록과 목표</summary><div id="home-categories" class="home-categories"></div></details>
     </section>
     <header class="app-header">
       <div><h1 id="view-title">일정</h1><p class="schedule-subtitle">오늘을 기록하고, 내일을 만들어요.</p></div>
@@ -125,7 +132,28 @@
         </label>
       </section>
 
-      <section class="sheet-body">
+      <div class="planner-switch" role="group" aria-label="일정 보기 방식">
+        <button id="show-schedule-list" type="button" aria-pressed="true" aria-controls="schedule-list">일정 목록</button>
+        <button id="show-planner" type="button" aria-pressed="false" aria-controls="daily-planner">플래너</button>
+      </div>
+
+      <section id="daily-planner" class="daily-planner" aria-label="일간 플래너" hidden>
+        <section class="planner-tasks" aria-labelledby="planner-tasks-heading">
+          <div class="planner-heading"><h2 id="planner-tasks-heading">할 일</h2><span id="planner-task-count"></span></div>
+          <button id="planner-add-task" class="planner-add" type="button">＋ 할 일 추가</button>
+          <ul id="planner-task-list" class="planner-task-list"></ul>
+          <p id="planner-task-empty" class="planner-hint">기록할 할 일을 추가하세요.</p>
+          <button id="planner-more-tasks" class="planner-add" type="button" hidden>더 보기</button>
+        </section>
+        <section class="planner-schedule" aria-labelledby="planner-schedule-heading">
+          <div class="planner-heading"><h2 id="planner-schedule-heading">시간표</h2><span id="planner-recorded-time"></span></div>
+          <div class="planner-scale" aria-hidden="true"><span>시</span><div><span>00</span><span>10</span><span>20</span><span>30</span><span>40</span><span>50</span></div></div>
+          <div id="planner-grid" class="planner-grid" tabindex="0" aria-label="10분 단위 시간표"></div>
+          <p class="planner-hint">색으로 분류를 표시합니다. 시간 블록을 눌러 기록을 수정할 수 있어요.</p>
+        </section>
+      </section>
+
+      <section id="schedule-list" class="sheet-body">
         <div class="timeline-area">
           <div class="timeline-head">
             <span></span>
@@ -239,7 +267,7 @@
       <button id="nav-stats" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16V7" stroke-linecap="round"/></svg><span>통계</span></button>
       <button id="nav-menu" class="nav-item" type="button"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16" stroke-linecap="round"/></svg><span>메뉴</span></button>
     </nav>
-    <button id="ai-fab" class="floating-add" type="button" aria-label="기록 추가" aria-expanded="false">+</button>
+    <button id="ai-fab" class="floating-add" type="button" aria-label="기록 추가" aria-expanded="false" aria-controls="record-actions">+</button>
     <div id="record-actions" class="record-actions hidden"><button id="manual-entry-btn" type="button">직접 기록하기 <span>↗</span></button><button id="timer-entry-btn" type="button">타이머 · 포모도로 <span>◷</span></button><button id="ai-entry-btn" type="button">AI로 하루 정리 <span>✧</span></button></div>
   </div>
 
@@ -258,10 +286,24 @@
       <details id="entry-travel-details" class="travel-fields">
         <summary>준비·이동 시간</summary>
         <label class="field-label" for="entry-place-input">도착 장소 (선택)</label><input id="entry-place-input" maxlength="80" placeholder="예: 학교 정문">
+        <div id="entry-route-tools" class="entry-route-tools hidden">
+          <button id="entry-route-current" type="button" class="secondary-btn">현재 위치에서 계산</button>
+          <details id="entry-route-origin">
+            <summary>출발지 직접 선택</summary>
+            <label class="field-label" for="entry-route-origin-input">가까운 역이나 건물</label>
+            <input id="entry-route-origin-input" maxlength="80" placeholder="예: 신촌역">
+            <button id="entry-route-search" type="button" class="secondary-btn">이 출발지에서 계산</button>
+          </details>
+          <p class="stats-hint">대중교통 경로 조회 시 카카오맵에 출발지와 도착지를 보냅니다.</p>
+          <p id="entry-route-status" class="stats-hint" role="status"></p>
+          <div id="entry-route-choices" class="entry-route-choices"></div>
+        </div>
         <div class="editor-times">
           <label>준비 (분)<input id="entry-prepare-input" type="number" min="0" max="720" step="1" inputmode="numeric" placeholder="예: 15"></label>
           <label>이동 (분)<input id="entry-travel-input" type="number" min="0" max="720" step="1" inputmode="numeric" placeholder="예: 30"></label>
         </div>
+        <label class="field-label" for="entry-buffer-input">일찍 도착할 여유 (분)</label>
+        <input id="entry-buffer-input" type="number" min="0" max="120" step="1" inputmode="numeric" placeholder="예: 10">
         <p id="entry-travel-preview" class="stats-hint" aria-live="polite">약속 시작 시각을 기준으로 계산해요.</p>
       </details>
       <label class="field-label" for="entry-status-input">상태</label><select id="entry-status-input"><option value="">기록됨</option><option value="done">완료</option><option value="missed">못 했어요</option></select>
