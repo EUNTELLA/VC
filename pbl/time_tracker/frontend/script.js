@@ -1274,7 +1274,8 @@ function renderHome() {
     const title = document.createElement('strong');
     title.textContent = entry.title;
     const detail = document.createElement('span');
-    detail.textContent = `${categoryLabel(entry.category)} · ${entry.startTime || '시간 미지정'}`;
+    const time = entry.endTime && entry.startTime ? `${entry.startTime}–${entry.endTime}` : entry.startTime || '시간 미지정';
+    detail.textContent = `${categoryLabel(entry.category)} · ${time}`;
     body.appendChild(title);
     body.appendChild(detail);
     body.addEventListener('click', () => setAppView('daily'));
@@ -3544,19 +3545,21 @@ function seedDemoRecords() {
     [['오전 산책', 'exercise', '09:00', '10:00'], ['책 읽기', 'rest', '16:00', '17:30']]
   ];
   const todaySchedule = [
+    ['전공 수업', 'study', '13:00', '14:00'],
+    ['팀플 리허설', 'work', '14:40', '15:10', null],
+    ['조별 과제', 'work', '16:00', '17:00', null],
     ['발표 자료 초안 공유', 'work'],
     ['팀원에게 발표 순서 확인하기', 'work', null, null, null],
     ['데이터베이스 강의 복습', 'study', '09:00', '10:30'],
     ['강의 복습 중 SQL 실습', 'study', '09:45', '10:10'],
     ['점심 및 휴식', 'meal', '12:00', '12:45'],
-    ['PBL 시연 리허설', 'work', '15:00', '16:00', null],
     ['동네에서 저녁 러닝', 'exercise', '18:30', '19:10'],
     ['내일 회의 자료 챙기기', 'other', null, null, null]
   ];
   const appointments = new Map();
   for (const [daysAhead, appointment] of [
-    [1, ['팀 프로젝트 점검', 'work', '12:00', '12:45', null, { place: '서울역', prepareMinutes: 20, travelMinutes: 35, bufferMinutes: 10 }]],
-    [4, ['발표 전 팀 리허설', 'study', '17:30', '18:15', null, { place: '학교 도서관', prepareMinutes: 15, travelMinutes: 25, bufferMinutes: 5 }]]
+    [1, ['팀 프로젝트 점검', 'work', '12:00', '12:45']],
+    [4, ['발표 전 팀 리허설', 'work', '17:30', '18:15']]
   ]) {
     const date = dateFromKey(TODAY_KEY);
     date.setDate(date.getDate() + daysAhead);
@@ -3575,9 +3578,8 @@ function seedDemoRecords() {
     const activities = date === TODAY_KEY ? todaySchedule : [...schedules[dateFromKey(date).getDay()]];
     if (appointments.has(date)) activities.push(appointments.get(date));
     const defaultStatus = date > TODAY_KEY ? null : 'done';
-    const entries = activities.map(([title, category, startTime = null, endTime = null, status = defaultStatus, travelPlan], index) => ({
-      id: `sample-${date}-${index}`, title, category, startTime, endTime, status, createdAt: `${date}T09:00:00Z`,
-      ...(travelPlan && { travelPlan })
+    const entries = activities.map(([title, category, startTime = null, endTime = null, status = defaultStatus], index) => ({
+      id: `sample-${date}-${index}`, title, category, startTime, endTime, status, createdAt: `${date}T09:00:00Z`
     }));
     records.push([entriesStorageKey(date), entries]);
     if (date === TODAY_KEY) {

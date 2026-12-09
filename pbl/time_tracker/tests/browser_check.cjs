@@ -318,9 +318,31 @@ async function run() {
     await a.evaluate('els.navJournal.click()');
     assert.match(await a.evaluate('els.notesInput.value'), /SQL JOIN/);
     await a.evaluate('els.navHome.click()');
-    assert.equal(await a.evaluate('els.homeTravelTitle.textContent'), '팀 프로젝트 점검 · 서울역');
-    assert.match(await a.evaluate('els.homeTravelTimes.textContent'), /10:55.*11:15.*11:50/);
-    assert.equal(await a.evaluate('nextTravelPlan(Date.now()).date > todayDateStr()'), true);
+    assert.equal(await a.evaluate('els.homeTravel.classList.contains("hidden")'), true);
+    assert.deepEqual(await a.evaluate(`Array.from(els.homeTasks.querySelectorAll('strong')).slice(0, 3).map(el => el.textContent)`),
+      ['전공 수업', '팀플 리허설', '조별 과제']);
+    assert.match(await a.evaluate('els.homeTasks.textContent'), /13:00–14:00.*14:40–15:10/);
+    await a.evaluate('els.navDaily.click(); els.showScheduleList.click()');
+    const gapLabels = await a.evaluate('Array.from(document.querySelectorAll(".gap-slot"), slot => slot.textContent)');
+    assert.ok(gapLabels.some(label => label.includes('14:00–14:40 · 40분')));
+    const tomorrow = await a.evaluate(`(() => {
+      const date = dateFromKey(todayDateStr());
+      date.setDate(date.getDate() + 1);
+      return keyFromDate(date);
+    })()`);
+    await a.evaluate(`els.navStats.click(); els.showMonthCalendar.click();
+      if (activeMonthKey() !== '${tomorrow.slice(0, 7)}') els.nextMonthBtn.click();
+      els.monthGrid.querySelector('[title^="${tomorrow} "]').click();
+      els.monthOpenDay.click(); els.aiFab.click(); els.manualEntryBtn.click();`);
+    assert.equal(await a.evaluate('els.entryDateInput.value'), tomorrow);
+    await input(a, 'entry-title-input', '교수님 상담');
+    await input(a, 'entry-start-input', '14:00');
+    await input(a, 'entry-end-input', '14:30');
+    await a.evaluate('els.entryForm.requestSubmit()');
+    assert.deepEqual(await a.evaluate(`(() => {
+      const entry = loadEntries('${tomorrow}').find(record => record.title === '교수님 상담');
+      return [entry.startTime, entry.endTime, entry.status];
+    })()`), ['14:00', '14:30', null]);
     await a.evaluate('commitEntry({title:"샘플 기록 수정", date: todayDateStr(), category:"study", status:"done"})');
     assert.equal(await a.evaluate('loadEntries(todayDateStr()).some(entry => entry.title === "샘플 기록 수정")'), true);
     assert.equal(await a.evaluate('JSON.parse(localStorage.getItem(dayMetaStorageKey(todayDateStr()))).motto'), 'normal mode sentinel');
@@ -425,7 +447,7 @@ async function run() {
     await b.evaluate('els.showScheduleList.click()');
     assert.equal(await b.evaluate('els.dailyPlanner.hidden && !els.scheduleList.hidden'), true);
     const report = { passed: true, browser: version.Browser, identity: 'synthetic local account', physicalDevicesTested: false,
-      scenarios: ['isolated sample data and reset on reload', 'weekly stacked chart and calendar preview navigation', 'compact menu, backup disclosure and Google account actions', 'AI chat date isolation, result link and draft preservation', 'shared add button across notes and AI at 320px', 'timer selected date and reload', 'six pomodoro presets and custom duration', 'circular countdown, pause and break at mobile width', 'home timer shown once and routine sync notices hidden while conflicts remain visible', 'draft after reload', 'midnight full duration', 'two device sync', 'offline reload and edit', 'simultaneous conflict choice and recovery', 'delete undo', 'update preserves draft', 'search', 'manifest and API cache exclusion', '120 long-title records with pagination at 320/360/430/768/1280px', 'travel plan form, timeline, current time, and mobile layout', 'mock Kakao destination choice, location fallback, and arrival buffer', 'planner at 320px, task creation and completion, and exact-hour block editing'], artifacts };
+      scenarios: ['isolated sample data and reset on reload', 'presentation demo gap and future appointment entry from the calendar', 'weekly stacked chart and calendar preview navigation', 'compact menu, backup disclosure and Google account actions', 'AI chat date isolation, result link and draft preservation', 'shared add button across notes and AI at 320px', 'timer selected date and reload', 'six pomodoro presets and custom duration', 'circular countdown, pause and break at mobile width', 'home timer shown once and routine sync notices hidden while conflicts remain visible', 'draft after reload', 'midnight full duration', 'two device sync', 'offline reload and edit', 'simultaneous conflict choice and recovery', 'delete undo', 'update preserves draft', 'search', 'manifest and API cache exclusion', '120 long-title records with pagination at 320/360/430/768/1280px', 'travel plan form, timeline, current time, and mobile layout', 'mock Kakao destination choice, location fallback, and arrival buffer', 'planner at 320px, task creation and completion, and exact-hour block editing'], artifacts };
     fs.writeFileSync(path.join(artifacts, 'report.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report));
   } finally {

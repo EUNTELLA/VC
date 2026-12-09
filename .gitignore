@@ -26,3 +26,30 @@ sites/daily-webapp/
 sites/*.tar.gz
 sites/.daily-preview/
 # google/gemma-4-26b-a4b-it:free
+
+# Local documents and exported submission files (keep source Markdown in Git)
+*.[pP][dD][fF]
+*.[hH][wW][pP]
+*.[hH][wW][pP][xX]
+*.[dD][oO][cC]
+*.[dD][oO][cC][xX]
+*.[pP][pP][tT]
+*.[pP][pP][tT][xX]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xX]
+*.[oO][dD][tT]
+*.[oO][dD][sS]
+*.[oO][dD][pP]
+*.[rR][tT][fF]
+
+# Packaged artifacts
+*.[zZ][iI][pP]
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+
+# Local submission copies and development conversation screenshots
+/pbl/email_submission/
+/pbl/time_tracker/docs/images/prompts/
